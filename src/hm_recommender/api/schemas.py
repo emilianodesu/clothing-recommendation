@@ -8,17 +8,24 @@ class StrictModel(BaseModel):
 
 
 class ColdStartPreferences(StrictModel):
-    age_bin: str | None = Field(default=None, min_length=1, max_length=32)
-    index_group_name: str | None = Field(default=None, min_length=1, max_length=64)
+    age_bin: str | None = Field(default=None, min_length=1, max_length=32, pattern=r'^[^\x00]+$')
+    index_group_name: str | None = Field(default=None, min_length=1, max_length=64, pattern=r'^[^\x00]+$')
 
 
 class RecommendationRequest(StrictModel):
-    customer_id: str = Field(min_length=1, max_length=128, pattern=r'^\S+$')
+    customer_id: str = Field(min_length=1, max_length=128, pattern=r'^[^\s\x00]+$')
     k: int = Field(default=12, ge=1, le=12)
     filters: dict[Literal['product_type_name','product_group_name','colour_group_name'],
                   str] = Field(default_factory=dict, max_length=3)
     mode: Literal['balanced', 'discovery'] = 'balanced'
     preferences: ColdStartPreferences | None = None
+
+    @field_validator('filters')
+    @classmethod
+    def no_null_filter_values(cls, value: dict[str, str]) -> dict[str, str]:
+        if any('\x00' in v for v in value.values()):
+            raise ValueError('Null bytes are forbidden in filter values')
+        return value
 
 
 class RecommendationItem(StrictModel):
@@ -54,7 +61,7 @@ class RecommendationResponse(StrictModel):
 
 
 class PrepareRequest(StrictModel):
-    directory: str = Field(min_length=1, max_length=512)
+    directory: str = Field(min_length=1, max_length=512, pattern=r'^[^\x00]+$')
 
 
 class ActivateRequest(StrictModel):
@@ -65,7 +72,7 @@ class EventInput(StrictModel):
     event_id: str = Field(pattern=r'^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$')
     stream_id: str = Field(pattern=r'^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$')
     release_id: str = Field(pattern=r'^(h|v2)-[a-f0-9]{64}$')
-    customer_id: str = Field(min_length=1,max_length=128,pattern=r'^\S+$')
+    customer_id: str = Field(min_length=1,max_length=128,pattern=r'^[^\s\x00]+$')
     article_id: str = Field(min_length=1,max_length=32,pattern=r'^\d+$')
     kind: Literal['purchase','view','click']
     origin: Literal['synthetic','simulation']

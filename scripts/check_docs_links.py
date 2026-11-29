@@ -16,7 +16,7 @@ import sys
 
 ARCHIVED_SUBDIRS = ("archive", "history", "superpowers")
 _FENCE_RE = re.compile(r"^\s*(```+|~~~+)")
-_INLINE_CODE_RE = re.compile(r"`[^`]*`")
+_INLINE_CODE_RE = re.compile(r"(`+).*?\1")
 _INLINE_LINK_RE = re.compile(r"!?\[[^\]]*\]\(([^)]+)\)")
 _REF_DEF_RE = re.compile(r"^\s*\[[^\]]+\]:\s*(\S+)")
 _EXTERNAL_SCHEMES = ("http://", "https://", "mailto:", "tel:", "data:")
@@ -67,11 +67,12 @@ def check_file_links(md_file: Path, root: Path) -> tuple[int, list[dict[str, obj
         if fence_match:
             marker = fence_match.group(1)
             if not in_fence:
-                in_fence = True
-                fence_char = marker[0]
-                fence_len = len(marker)
-                continue
-            if marker[0] == fence_char and len(marker) >= fence_len:
+                if not (marker[0] == "`" and "`" in line[fence_match.end():]):
+                    in_fence = True
+                    fence_char = marker[0]
+                    fence_len = len(marker)
+                    continue
+            elif marker[0] == fence_char and len(marker) >= fence_len:
                 in_fence = False
                 fence_char = ""
                 fence_len = 0

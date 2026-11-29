@@ -7,6 +7,7 @@ import hmac
 import html
 import ipaddress
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -21,6 +22,8 @@ MAX_LOGIN_ATTEMPTS = 8
 RATE_LIMIT_WINDOW_SECONDS = 300  # 5 minutes
 MAX_TRACKED_IPS = 10_000
 MAX_LOGIN_BODY_BYTES = 4096
+MAX_USERNAME_LENGTH = 128
+MAX_PASSWORD_LENGTH = 256
 
 _SCRYPT_N = 16384
 _SCRYPT_R = 8
@@ -54,13 +57,24 @@ class LoginRateLimiter:
         window_seconds: int = RATE_LIMIT_WINDOW_SECONDS,
         max_tracked_ips: int = MAX_TRACKED_IPS,
     ) -> None:
-        if max_tracked_ips < 1:
+        if isinstance(max_attempts, bool) or not isinstance(max_attempts, int) or max_attempts < 1:
+            raise ValueError("max_attempts must be >= 1")
+        if (
+            isinstance(window_seconds, bool)
+            or not isinstance(window_seconds, (int, float))
+            or not math.isfinite(window_seconds)
+            or window_seconds <= 0
+        ):
+            raise ValueError("window_seconds must be > 0")
+        if isinstance(max_tracked_ips, bool) or not isinstance(max_tracked_ips, int) or max_tracked_ips < 1:
             raise ValueError("max_tracked_ips must be >= 1")
         self.max_attempts = max_attempts
         self.window_seconds = window_seconds
         self.max_tracked_ips = max_tracked_ips
         self._failures: OrderedDict[str, deque[float]] = OrderedDict()
         self._lock = threading.Lock()
+        self._last_sweep_at: float | None = None
+        self._sweep_interval: float = min(float(window_seconds), max(1.0, float(window_seconds) / 10.0))
 
     def _prune(self, key: str, now: float) -> deque[float]:
         bucket = self._failures.get(key)
@@ -93,7 +107,9 @@ class LoginRateLimiter:
             bucket = self._prune(key, ts)
             if key not in self._failures:
                 if len(self._failures) >= self.max_tracked_ips:
-                    self._sweep_expired(ts)
+                    if self._last_sweep_at is None or abs(ts - self._last_sweep_at) >= self._sweep_interval:
+                        self._sweep_expired(ts)
+                        self._last_sweep_at = ts
                     while len(self._failures) >= self.max_tracked_ips:
                         self._failures.popitem(last=False)
                 self._failures[key] = bucket
@@ -109,6 +125,13 @@ class LoginRateLimiter:
 
 def _get_header(headers: Any, name: str) -> str:
     if headers is None:
+        return ""
+    if hasattr(headers, "getlist"):
+        vals = [v.strip() for v in headers.getlist(name) if isinstance(v, str) and v.strip()]
+        if vals:
+            if name.lower() == "x-real-ip":
+                return vals[-1]
+            return ", ".join(vals)
         return ""
     value = headers.get(name) if hasattr(headers, "get") else None
     if value is None and hasattr(headers, "items"):
@@ -135,13 +158,19 @@ def _parse_ip(raw: str) -> str | None:
             return None
         token = token[1:end]
     try:
-        return str(ipaddress.ip_address(token))
+        addr = ipaddress.ip_address(token)
+        if isinstance(addr, ipaddress.IPv6Address) and addr.ipv4_mapped is not None:
+            return str(addr.ipv4_mapped)
+        return str(addr)
     except ValueError:
         if token.count(":") == 1:
             host, port = token.rsplit(":", 1)
             if port.isdigit():
                 try:
-                    return str(ipaddress.ip_address(host))
+                    addr = ipaddress.ip_address(host)
+                    if isinstance(addr, ipaddress.IPv6Address) and addr.ipv4_mapped is not None:
+                        return str(addr.ipv4_mapped)
+                    return str(addr)
                 except ValueError:
                     return None
         return None
@@ -151,9 +180,9 @@ def extract_client_ip(headers: Any, fallback_host: str = "unknown") -> str:
     """Extract and validate the real client IP address from reverse-proxy headers or socket peer."""
     forwarded = _get_header(headers, "x-forwarded-for")
     if forwarded:
-        parts = forwarded[-2048:].split(",")[-32:]
-        for part in reversed(parts):
-            parsed = _parse_ip(part)
+        parts = [p for p in forwarded[-2048:].split(",")[-32:] if p.strip()]
+        if parts:
+            parsed = _parse_ip(parts[-1])
             if parsed is not None:
                 return parsed
     real_ip = _get_header(headers, "x-real-ip")
@@ -161,6 +190,16 @@ def extract_client_ip(headers: Any, fallback_host: str = "unknown") -> str:
         parsed = _parse_ip(real_ip)
         if parsed is not None:
             return parsed
+    rfc_forwarded = _get_header(headers, "forwarded")
+    if rfc_forwarded:
+        entries = [e for e in rfc_forwarded[-2048:].split(",")[-32:] if e.strip()]
+        if entries:
+            for param in entries[-1].split(";"):
+                kv = param.strip()
+                if kv.lower().startswith("for="):
+                    parsed = _parse_ip(kv[4:])
+                    if parsed is not None:
+                        return parsed
     if isinstance(fallback_host, str):
         parsed_fallback = _parse_ip(fallback_host)
         if parsed_fallback is not None:
@@ -229,7 +268,9 @@ def _parse_scrypt_hash(encoded: str) -> tuple[int, int, int, bytes, bytes] | Non
     n = int(n_str)
     r = int(r_str)
     p = int(p_str)
-    if n < 2 or (n & (n - 1)) != 0 or r < 1 or p < 1 or p > 16:
+    if n < 16384 or n > 65536 or (n & (n - 1)) != 0 or r < 1 or r > 16 or p < 1 or p > 4:
+        return None
+    if n * r * p > 262144:
         return None
     if 128 * r * (n + p) + 1024 * 1024 > _SCRYPT_MAX_ACCEPT_MAXMEM:
         return None
@@ -249,16 +290,18 @@ def _parse_scrypt_hash(encoded: str) -> tuple[int, int, int, bytes, bytes] | Non
 
 def load_user_hashes(config_path: Path | None = None) -> dict[str, str]:
     """Load valid username -> password_hash mapping from server configuration with stat caching."""
+    env_cfg = os.environ.get("HMREC_GATEWAY_CONFIG", "").strip() if config_path is None else ""
+    explicit = (config_path is not None) or bool(env_cfg)
     candidates: list[Path] = []
     if config_path is not None:
         candidates.append(Path(config_path))
-    env_cfg = os.environ.get("HMREC_GATEWAY_CONFIG", "").strip()
-    if env_cfg:
+    elif env_cfg:
         candidates.append(Path(env_cfg))
-    candidates.extend([
-        Path("/etc/hmrec/server/gateway.json"),
-        Path(".runtime/server/gateway.json"),
-    ])
+    else:
+        candidates.extend([
+            Path("/etc/hmrec/server/gateway.json"),
+            Path(".runtime/server/gateway.json"),
+        ])
 
     with _HASH_CACHE_LOCK:
         for candidate in candidates:
@@ -271,15 +314,23 @@ def load_user_hashes(config_path: Path | None = None) -> dict[str, str]:
                 if cached is not None and cached[0] == st.st_mtime_ns and cached[1] == st.st_size:
                     return dict(cached[2])
                 data = json.loads(resolved.read_text(encoding="utf-8"))
+                if not isinstance(data, dict):
+                    _HASH_CACHE.pop(resolved, None)
+                    if explicit:
+                        return {}
+                    continue
                 raw_hashes = data.get("password_hashes")
                 if not isinstance(raw_hashes, dict):
+                    _HASH_CACHE.pop(resolved, None)
+                    if explicit:
+                        return {}
                     continue
                 cleaned = {
                     k: v
                     for k, v in raw_hashes.items()
                     if isinstance(k, str) and isinstance(v, str) and k and v
                 }
-                if cleaned:
+                if cleaned or explicit:
                     _HASH_CACHE[resolved] = (st.st_mtime_ns, st.st_size, cleaned)
                     return dict(cleaned)
             except (OSError, ValueError, TypeError):
@@ -294,12 +345,14 @@ def verify_user_credentials(username: str, password: str, user_hashes: dict[str,
         and isinstance(password, str)
         and bool(username)
         and bool(password)
-        and len(username) <= 128
-        and len(password) <= 256
+        and len(username) <= MAX_USERNAME_LENGTH
+        and len(password) <= MAX_PASSWORD_LENGTH
         and isinstance(user_hashes, dict)
         and username in user_hashes
     )
-    safe_password = (password[:256] if isinstance(password, str) and password else "").encode("utf-8")
+    safe_password = (
+        password[:MAX_PASSWORD_LENGTH] if isinstance(password, str) and password else ""
+    ).encode("utf-8")
     stored = user_hashes.get(username) if (isinstance(username, str) and isinstance(user_hashes, dict)) else None
 
     if valid_inputs and isinstance(stored, str):

@@ -8,6 +8,8 @@ import tempfile
 from psycopg import sql
 from hm_recommender.database import connect
 from hm_recommender.data.io import atomic_json,sha256
+from hm_recommender.releases.contracts import RELEASE_ID_PATTERN
+from hm_recommender.releases.registry import _load_release_state
 from hm_recommender.releases.transfer import export_release,import_release,pack,unpack
 from hm_recommender.pipeline.runner import LOCK
 
@@ -61,15 +63,15 @@ def backup(output:Path,registry:Path,*,connection=connect):
         releases=c.execute('SELECT release_id,manifest_sha256 FROM serving_releases ORDER BY release_id').fetchall()
         if not releases or before['pointer'][0][0] is None:raise ValueError('Active release required')
         for rid,checksum in releases:
-            if not re.fullmatch('h-[a-f0-9]{64}',rid) or sha256(registry/rid/'manifest.json')!=checksum:raise ValueError('Registered package differs')
+            if not re.fullmatch(RELEASE_ID_PATTERN,rid) or sha256(registry/rid/'manifest.json')!=checksum:raise ValueError('Registered package differs')
             export_release(registry/rid,root/(rid+'.zip'))
         for path in root.iterdir():files[path.name]=dict(size=path.stat().st_size,sha256=sha256(path))
         if sum(f['size'] for f in files.values())>BUDGET:raise ValueError('Backup exceeds budget')
         if json_value(state(c))!=before:raise ValueError('State changed during backup')
         migrations=c.execute('SELECT name,sha256 FROM schema_migrations ORDER BY name').fetchall() if 'schema_migrations' in schema else []
-        from hm_recommender.api.recommend import load_state
         from hm_recommender.api.schemas import RecommendationRequest
-        active=load_state(registry/before['pointer'][0][0]);parity=[]
+        active_id=before['pointer'][0][0]
+        active=_load_release_state(active_id,registry/active_id);parity=[]
         for customer in ['unknown-portability-check',*sorted(active.customers)[:5]]:
             request=RecommendationRequest(customer_id=customer,k=12)
             response=active.recommend(request).model_dump(mode='json');response.pop('request_id')
@@ -94,7 +96,7 @@ def restore(archive:Path,registry:Path,*,connection=connect):
         expected={t+'.csv' for t in m['schema']}
         if not set(m['schema'])<=set(TABLES):raise ValueError('Unexpected schema')
         for rid,checksum in m['releases']:
-            if not re.fullmatch('h-[a-f0-9]{64}',rid) or not re.fullmatch('[a-f0-9]{64}',checksum):raise ValueError('Invalid release identity')
+            if not re.fullmatch(RELEASE_ID_PATTERN,rid) or not re.fullmatch('[a-f0-9]{64}',checksum):raise ValueError('Invalid release identity')
             expected.add(rid+'.zip')
         if set(m['files'])!=expected:raise ValueError('Unexpected backup files')
         for name,entry in m['files'].items():

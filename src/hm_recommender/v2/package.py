@@ -559,6 +559,11 @@ def verify_v2_release(directory: Path | str) -> V2ReleaseManifest:
         raise ValueError('rules.json mismatch against manifest.rules')
     if manifest.rules.feature_version != V2_FEATURE_VERSION or manifest.rules.feature_names != V2_FEATURE_NAMES:
         raise ValueError('Unsupported V2Rules feature schema')
+    try:
+        RetrievalConfig(**manifest.rules.retrieval_config)
+        RankerConfig(**manifest.rules.ranker_config)
+    except TypeError as exc:
+        raise ValueError(f'Invalid V2Rules config schema: {exc}') from exc
 
     val_ref = V2ValidationReference.model_validate_json((root / 'validation-reference.json').read_text())
     if (

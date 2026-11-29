@@ -1650,7 +1650,7 @@ class InMemoryEventStore:
                 user_w = weights_by_user.setdefault(uid, {})
                 user_w[aid] = user_w.get(aid, 0.0) + w
                 events_by_user.setdefault(uid, []).append(
-                    {"article_id": aid, "kind": kind, "weight": w, "event_time": ev["event_time"]}
+                    {"article_id": aid, "kind": kind, "event_time": ev["event_time"]}
                 )
                 if kind == "purchase":
                     purchases_by_user.setdefault(uid, set()).add(aid)
@@ -2100,7 +2100,11 @@ class InMemoryApiAdapter:
             if q:
                 filtered = [
                     r for r in filtered
-                    if any(q in str(v).lower() for v in r.values() if v is not None)
+                    if q in ' '.join(
+                        str(v)
+                        for k, v in r.items()
+                        if k != 'first_seen' and v is not None
+                    ).lower()
                 ]
             return httpx.Response(
                 200,

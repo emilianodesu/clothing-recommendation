@@ -4,6 +4,7 @@ import hashlib
 import os
 from pathlib import Path
 import re
+import tempfile
 import threading
 import zipfile
 import zlib
@@ -56,11 +57,14 @@ class ImageCache:
                     raise ValueError('Cache symlink')
 
                 if target.is_file():
-                    if target.stat().st_size > self.max_bytes:
-                        raise ValueError('Oversized cache entry')
-                    data = target.read_bytes()
-                    os.utime(target, None)
-                    return data, 'image/jpeg'
+                    try:
+                        if target.stat().st_size > self.max_bytes:
+                            raise ValueError('Oversized cache entry')
+                        data = target.read_bytes()
+                        os.utime(target, None)
+                        return data, 'image/jpeg'
+                    except FileNotFoundError:
+                        pass
 
                 member = f'images/{article_id[:3]}/{article_id}.jpg'
                 with zipfile.ZipFile(self.archive) as z:
@@ -80,26 +84,37 @@ class ImageCache:
                     raise ValueError('Not a JPEG')
 
                 # Evict oldest files if needed to stay within max_bytes budget
-                files = sorted(
-                    (p for p in self.directory.glob('*.jpg') if not p.is_symlink()),
-                    key=lambda p: p.stat().st_mtime_ns,
-                )
-                used = sum(p.stat().st_size for p in files)
-                for p in files:
+                entries: list[tuple[int, int, Path]] = []
+                for p in self.directory.glob('*.jpg'):
+                    if p.is_symlink():
+                        continue
+                    try:
+                        p_stat = p.stat()
+                    except FileNotFoundError:
+                        continue
+                    entries.append((p_stat.st_mtime_ns, p_stat.st_size, p))
+                entries.sort(key=lambda item: item[0])
+                used = sum(size for _, size, _ in entries)
+                for _, size, p in entries:
                     if used + len(data) <= self.max_bytes:
                         break
-                    size = p.stat().st_size
-                    p.unlink()
+                    p.unlink(missing_ok=True)
                     used -= size
 
-                temporary = target.with_suffix('.partial')
-                if temporary.is_symlink():
-                    raise ValueError('Cache symlink')
+                tmp_path: Path | None = None
                 try:
-                    temporary.write_bytes(data)
-                    temporary.replace(target)
+                    with tempfile.NamedTemporaryFile(
+                        dir=self.directory,
+                        prefix=f'{key}.',
+                        suffix='.partial',
+                        delete=False,
+                    ) as tmp_file:
+                        tmp_path = Path(tmp_file.name)
+                        tmp_file.write(data)
+                    tmp_path.replace(target)
                 except BaseException:
-                    temporary.unlink(missing_ok=True)
+                    if tmp_path is not None:
+                        tmp_path.unlink(missing_ok=True)
                     raise
                 return data, 'image/jpeg'
 

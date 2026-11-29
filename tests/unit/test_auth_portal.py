@@ -272,10 +272,13 @@ def test_login_rate_limiter_sweep_and_lru_eviction():
     limiter.record_failure("198.51.100.4", now=56.0)
     assert list(limiter._failures.keys()) == ["198.51.100.3", "198.51.100.1", "198.51.100.4"]
 
-    # Expired sweep clears .3 and .1 before evicting .4 at t=118.0
-    limiter.record_failure("198.51.100.5", now=118.0)
+    # Expired sweep clears .3 and .1 while preserving non-expired .4 at t=115.0
+    limiter.record_failure("198.51.100.5", now=115.0)
+    assert "198.51.100.4" in limiter._failures
     assert "198.51.100.5" in limiter._failures
-    assert len(limiter._failures) <= 3
+    assert "198.51.100.1" not in limiter._failures
+    assert "198.51.100.3" not in limiter._failures
+    assert len(limiter._failures) == 2
 
 
 def test_extract_client_ip_validation_and_normalization():
@@ -327,11 +330,18 @@ def test_load_user_hashes_stat_cache_and_no_hardcoded_path(tmp_path: Path, monke
     assert load_user_hashes() == {"bob": hash_b}
     assert read_count == 3
 
-    # Corrupt JSON returns empty dict safely
+    # Corrupt or non-dict JSON returns empty dict safely
     bad_cfg = tmp_path / "bad.json"
     bad_cfg.write_text("{not-json", encoding="utf-8")
     monkeypatch.setenv("HMREC_GATEWAY_CONFIG", str(bad_cfg))
     assert load_user_hashes(bad_cfg) == {}
+
+    for idx, payload in enumerate(("[]", "null", '"abc"')):
+        non_dict_cfg = tmp_path / f"non_dict_{idx}.json"
+        non_dict_cfg.write_text(payload, encoding="utf-8")
+        monkeypatch.setenv("HMREC_GATEWAY_CONFIG", str(non_dict_cfg))
+        assert load_user_hashes(non_dict_cfg) == {}
+        assert load_user_hashes() == {}
 
 
 def test_session_secret_domain_separation_and_remember_durations(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):

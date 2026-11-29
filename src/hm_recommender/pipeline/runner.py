@@ -99,9 +99,12 @@ def build_configuration(path, roots):
     if cfg['data_as_of']!=date(2020,9,9):raise ValueError('T6 uses the frozen validation cutoff only')
     for key in ('dataset_dir','output_dir','source_zip','evidence_archive'):
         if cfg[key] is None:continue
+        if '\x00' in cfg[key]:raise ValueError('Pipeline path is invalid')
         p=Path(cfg[key])
         if not p.is_absolute() or p.is_symlink() or not any(p.resolve().is_relative_to(Path(r).resolve()) for r in roots):raise ValueError('Pipeline path is outside its authorized roots')
         cfg[key]=p
+    if cfg['activate'] and any(Path(r)==Path('/artifacts') for r in roots) and not cfg['output_dir'].resolve().is_relative_to(Path('/artifacts').resolve()):
+        raise ValueError('Publication output_dir must be under /artifacts when activate=True')
     return cfg
 
 
@@ -150,7 +153,10 @@ def publish(config_path, *, connection=connect, roots=(Path('/data'),Path('/arti
         if package.release_id!=receipt['release_id']:raise ValueError('Built package changed')
         if package.data_as_of!=cfg['data_as_of']:raise ValueError('Package cutoff differs')
         if not cfg['synthetic'] and not package.selection_archive_verified:raise ValueError('Q4 evidence not verified')
-        relative=cfg['output_dir'].relative_to(Path('/artifacts'))
+        artifacts_root=Path('/artifacts').resolve()
+        resolved_output=cfg['output_dir'].resolve()
+        if not resolved_output.is_relative_to(artifacts_root):raise ValueError('Publication output_dir must be under /artifacts')
+        relative=resolved_output.relative_to(artifacts_root)
         with httpx.Client(base_url=os.environ.get('HMREC_API_URL','http://api:8000'),trust_env=False,timeout=300) as client:
             headers={'Authorization':'Bearer '+os.environ['HM_APP_PASSWORD']}
             response=client.post('/admin/releases/prepare',json={'directory':str(relative)},headers=headers)

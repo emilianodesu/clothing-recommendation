@@ -146,15 +146,17 @@ class TwoStageState:
 
     def _resolve_seg_key(self, age_bin: str, pref_ig: str) -> tuple[str, str]:
         if pref_ig:
-            k1 = (age_bin, pref_ig)
-            if k1 in self._seg_pop_arrays:
-                return k1
+            if age_bin != 'unknown':
+                k1 = (age_bin, pref_ig)
+                if k1 in self._seg_pop_arrays:
+                    return k1
             k2 = (_ALL_SEG, pref_ig)
             if k2 in self._seg_pop_arrays:
                 return k2
-        k3 = (age_bin, _ALL_SEG)
-        if k3 in self._seg_pop_arrays:
-            return k3
+        if age_bin != 'unknown':
+            k3 = (age_bin, _ALL_SEG)
+            if k3 in self._seg_pop_arrays:
+                return k3
         return (_ALL_SEG, _ALL_SEG)
 
     def _user_base_history(self, u_i: int | None) -> tuple[np.ndarray, np.ndarray]:
@@ -259,18 +261,10 @@ class TwoStageState:
                 purchase_weights[node_i] = purchase_weights.get(node_i, 0.0) + w_f
                 all_weights[node_i] = all_weights.get(node_i, 0.0) + w_f
 
-        if history:
-            for aid in history:
-                node_i = self._article_to_idx.get(str(aid))
-                if node_i is not None:
-                    purchased_nodes.add(node_i)
-                    if node_i not in purchase_weights:
-                        purchase_weights[node_i] = 1.0
-                        all_weights[node_i] = max(all_weights.get(node_i, 0.0), 1.0)
-
         direct_live_weights: dict[int, float] = {}
         parsed_live_for_features: list[tuple[str, str, float]] = []
         live_purchase_aids: set[str] = set()
+        live_purchase_nodes: set[int] = set()
 
         if live_events is not None:
             if isinstance(live_events, Mapping):
@@ -293,6 +287,7 @@ class TwoStageState:
                         purchased_nodes.add(node_i)
                         purchase_weights[node_i] = purchase_weights.get(node_i, 0.0) + w_f
                         live_purchase_aids.add(art_id)
+                        live_purchase_nodes.add(node_i)
                     parsed_live_for_features.append((art_id, kind, mult))
             else:
                 for ev in live_events:
@@ -319,13 +314,21 @@ class TwoStageState:
                             purchased_nodes.add(node_i)
                             purchase_weights[node_i] = purchase_weights.get(node_i, 0.0) + w_f
                             live_purchase_aids.add(art_id)
+                            live_purchase_nodes.add(node_i)
                         parsed_live_for_features.append((art_id, kind, mult))
 
         if history:
             for aid in history:
                 aid_str = str(aid)
-                if aid_str not in base_hist_aids and aid_str not in live_purchase_aids and aid_str in self._article_to_idx:
-                    parsed_live_for_features.append((aid_str, 'purchase', 1.0))
+                node_i = self._article_to_idx.get(aid_str)
+                if node_i is not None:
+                    purchased_nodes.add(node_i)
+                    if node_i not in live_purchase_nodes:
+                        if node_i not in purchase_weights:
+                            purchase_weights[node_i] = 1.0
+                            all_weights[node_i] = max(all_weights.get(node_i, 0.0), 1.0)
+                        if aid_str not in base_hist_aids and aid_str not in live_purchase_aids:
+                            parsed_live_for_features.append((aid_str, 'purchase', 1.0))
 
         cfg = self._retrieval_config
         sentinel = cfg.missing_rank_sentinel
@@ -445,7 +448,8 @@ class TwoStageState:
         has_real_segment = (age_b != 'unknown') or (pref_ig != '')
         if has_real_segment and self._seg_pop_arrays:
             seg_key = self._resolve_seg_key(age_b, pref_ig)
-            seg_entry = self._seg_pop_arrays.get(seg_key)
+            has_real_segment = seg_key != (_ALL_SEG, _ALL_SEG)
+            seg_entry = self._seg_pop_arrays.get(seg_key) if has_real_segment else None
             if seg_entry is not None:
                 seg_nodes, seg_scores, seg_ranks = seg_entry
                 for ni, sc, rk in zip(
@@ -456,6 +460,8 @@ class TwoStageState:
                     sc_list, rk_list = _ensure_node(int(ni))
                     sc_list[5] = float(sc)
                     rk_list[5] = int(rk)
+        else:
+            has_real_segment = False
 
         # 5b. global pop7d
         for ni, sc, rk in zip(
@@ -477,9 +483,23 @@ class TwoStageState:
             cand_nodes.append(node_i)
 
         # Top up from full catalog popularity if narrow filters or discovery exhaustion reduced pool below k
-        if len(cand_nodes) < request.k:
+        if mode == 'discovery':
+            cand_pcodes: set[str] = set()
+            empty_pcode_count = 0
+            for ni in cand_nodes:
+                pc = self._product_codes[ni]
+                if pc:
+                    cand_pcodes.add(pc)
+                else:
+                    empty_pcode_count += 1
+            needs_topup = (len(cand_pcodes) + empty_pcode_count) < request.k
+        else:
+            cand_pcodes = set()
+            empty_pcode_count = 0
+            needs_topup = len(cand_nodes) < request.k
+
+        if needs_topup:
             cand_set = set(cand_nodes)
-            target_pool = max(request.k * 3, 24) if mode == 'discovery' else request.k
             for rank_pos, raw_ni in enumerate(self._global_pop_order, start=1):
                 ni = int(raw_ni)
                 if ni in cand_set:
@@ -494,7 +514,15 @@ class TwoStageState:
                     rk_list[6] = min(rank_pos, sentinel - 1)
                 cand_nodes.append(ni)
                 cand_set.add(ni)
-                if len(cand_nodes) >= target_pool:
+                if mode == 'discovery':
+                    pc = self._product_codes[ni]
+                    if pc:
+                        cand_pcodes.add(pc)
+                    else:
+                        empty_pcode_count += 1
+                    if (len(cand_pcodes) + empty_pcode_count) >= request.k:
+                        break
+                elif len(cand_nodes) >= request.k:
                     break
 
         if not cand_nodes:
@@ -579,6 +607,27 @@ class TwoStageState:
                 has_real_segment=has_real_segment,
             )
             items.append(RecommendationItem(article_id=aid, rank=rank_out, reason=reason))  # type: ignore[arg-type]
+
+        if mode == 'discovery' and len(items) < request.k:
+            seen_aids = {it.article_id for it in items}
+            for raw_ni in self._global_pop_order:
+                ni = int(raw_ni)
+                if ni in purchased_nodes:
+                    continue
+                if eligible_nodes is not None and ni not in eligible_nodes:
+                    continue
+                aid = self._article_ids[ni]
+                if aid in seen_aids:
+                    continue
+                pcode = self._product_codes[ni]
+                if pcode:
+                    if pcode in seen_pcodes:
+                        continue
+                    seen_pcodes.add(pcode)
+                seen_aids.add(aid)
+                items.append(RecommendationItem(article_id=aid, rank=len(items) + 1, reason='popular_7d'))
+                if len(items) >= request.k:
+                    break
 
         return RecommendationResponse(
             request_id=str(uuid4()),

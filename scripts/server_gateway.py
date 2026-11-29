@@ -85,10 +85,48 @@ def caddyfile(domain, users, *, tunnel=False):
 '''
 
 
+def _read_gateway_state(path):
+    if path.is_symlink():
+        raise ValueError(f'Configuración de gateway no puede ser un enlace simbólico: {path}')
+    try:
+        data = json.loads(path.read_text(encoding='utf-8'))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise ValueError(f'Configuración de gateway corrupta en {path}: {exc}') from exc
+    if not isinstance(data, dict):
+        raise ValueError(f'Configuración de gateway inválida en {path}')
+    domain = data.get('domain')
+    if (
+        not isinstance(domain, str)
+        or not domain
+        or any(ch.isspace() or ord(ch) < 32 or ord(ch) == 127 for ch in domain)
+    ):
+        raise ValueError(f'Configuración de gateway inválida en {path}: domain inválido')
+    users = data.get('users')
+    if not isinstance(users, dict) or not all(
+        isinstance(k, str) and isinstance(v, str) for k, v in users.items()
+    ):
+        raise ValueError(f'Configuración de gateway inválida en {path}: users debe ser un objeto')
+    if 'password_hashes' in data:
+        password_hashes = data['password_hashes']
+        if not isinstance(password_hashes, dict) or not all(
+            isinstance(k, str) and isinstance(v, str) for k, v in password_hashes.items()
+        ):
+            raise ValueError(f'Configuración de gateway inválida en {path}: password_hashes inválido')
+    if 'tunnel_network' in data and data['tunnel_network'] is not None:
+        tunnel_network = data['tunnel_network']
+        if not isinstance(tunnel_network, str) or not re.fullmatch(
+            r'[a-zA-Z0-9][a-zA-Z0-9_.-]{0,62}', tunnel_network
+        ):
+            raise ValueError(f'Configuración de gateway inválida en {path}: tunnel_network inválido')
+    return data
+
+
 def configure(root, domain, user, *, remove=False, password=None, tunnel_network=None):
     folder = root/'.runtime/server'
     path = folder/'gateway.json'
-    state = json.loads(path.read_text()) if path.exists() else {'domain': validate_domain(domain), 'users': {}}
+    if path.is_symlink():
+        raise ValueError(f'Configuración de gateway no puede ser un enlace simbólico: {path}')
+    state = _read_gateway_state(path) if path.exists() else {'domain': validate_domain(domain), 'users': {}}
     if validate_domain(domain) != state['domain']:
         raise ValueError('Cambio de dominio requiere plan explícito y conservar configuración anterior')
     if tunnel_network is not None:
@@ -131,8 +169,10 @@ def compose(root, values, *args):
     import subprocess
     files = ['-f', str(root/'deploy/compose.gateway.yaml')]
     state_path = root/'.runtime/server/gateway.json'
+    if state_path.is_symlink():
+        raise ValueError(f'Configuración de gateway no puede ser un enlace simbólico: {state_path}')
     if state_path.is_file():
-        state = json.loads(state_path.read_text())
+        state = _read_gateway_state(state_path)
         if state.get('tunnel_network'):
             env.setdefault('GATEWAY_BIND_IP', '127.0.0.1')
             env.setdefault('GATEWAY_HTTP_PORT', '18080')

@@ -133,5 +133,88 @@ class Gateway(unittest.TestCase):
             self.assertEqual(path.stat().st_mode & 0o777,0o600)
             self.assertFalse(list(path.parent.glob('*.partial*')))
 
+    def test_gateway_corrupt_symlink_and_tunnel_override(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            server_dir = root / '.runtime' / 'server'
+            server_dir.mkdir(parents=True, exist_ok=True)
+            gw_path = server_dir / 'gateway.json'
+
+            # 1. Symlinked gateway.json must be rejected in both configure() and compose() before reading/hashing
+            target = root / 'outside.json'
+            target.write_text(json.dumps({'domain': 'hm.example.com', 'users': {}}), encoding='utf-8')
+            gw_path.symlink_to(target)
+            with patch.object(g, 'run') as mock_run:
+                with self.assertRaisesRegex(ValueError, 'enlace simbólico'):
+                    g.configure(root, 'hm.example.com', 'ana', password='correct horse battery staple')
+                mock_run.assert_not_called()
+            with patch('subprocess.run') as mock_sub:
+                with self.assertRaisesRegex(ValueError, 'enlace simbólico'):
+                    g.compose(root, {'COMPOSE_PROJECT_NAME': 'hmrec_test'}, 'ps')
+                mock_sub.assert_not_called()
+            gw_path.unlink()
+
+            # 2. Corrupt or malformed gateway.json must raise clean ValueError in configure() and compose()
+            gw_path.write_text('{corrupt', encoding='utf-8')
+            with self.assertRaisesRegex(ValueError, 'corrupta'):
+                g.configure(root, 'hm.example.com', 'ana', password='correct horse battery staple')
+            with patch('subprocess.run') as mock_sub:
+                with self.assertRaisesRegex(ValueError, 'corrupta'):
+                    g.compose(root, {'COMPOSE_PROJECT_NAME': 'hmrec_test'}, 'ps')
+                mock_sub.assert_not_called()
+            gw_path.unlink()
+
+            override_path = server_dir / 'gateway.override.json'
+            malformed_states = [
+                {'users': {}},
+                {'domain': 'hm.example.com'},
+                {'domain': 'hm.example.com', 'users': {'ana': '$2a$14$' + 'A' * 53}, 'password_hashes': None},
+                {'domain': 'hm.example.com', 'users': {'ana': '$2a$14$' + 'A' * 53}, 'tunnel_network': 'bad\nnetwork'},
+                {'domain': 'hm.example.com', 'users': {'ana': '$2a$14$' + 'A' * 53}, 'tunnel_network': 123},
+            ]
+            for idx, bad_state in enumerate(malformed_states):
+                with self.subTest(case=idx, bad_state=bad_state):
+                    gw_path.write_text(json.dumps(bad_state), encoding='utf-8')
+                    with patch.object(g, 'run') as mock_run:
+                        with self.assertRaises(ValueError):
+                            g.configure(root, 'hm.example.com', 'ana', remove=True)
+                        mock_run.assert_not_called()
+                    with patch('subprocess.run') as mock_sub:
+                        with self.assertRaises(ValueError):
+                            g.compose(root, {'COMPOSE_PROJECT_NAME': 'hmrec_test'}, 'ps')
+                        mock_sub.assert_not_called()
+                    self.assertFalse(override_path.exists())
+            gw_path.unlink()
+
+            # 3. Valid tunnel_network configure() + compose() writes gateway.override.json with hm-gateway alias
+            with patch.object(g, 'run', return_value='$2a$14$' + 'A' * 53):
+                state = g.configure(
+                    root,
+                    'hm.alanmagno.com',
+                    'ana',
+                    password='correct horse battery staple',
+                    tunnel_network='cf-tunnel-net',
+                )
+            self.assertEqual(state['tunnel_network'], 'cf-tunnel-net')
+            with patch('subprocess.run') as mock_sub:
+                g.compose(root, {'COMPOSE_PROJECT_NAME': 'hmrec_test'}, 'up', '-d')
+            mock_sub.assert_called_once()
+            cmd = mock_sub.call_args.args[0]
+            env = mock_sub.call_args.kwargs['env']
+            override_path = server_dir / 'gateway.override.json'
+            self.assertTrue(override_path.is_file())
+            self.assertIn(str(override_path), cmd)
+            self.assertEqual(env['GATEWAY_BIND_IP'], '127.0.0.1')
+            self.assertEqual(env['HMREC_APP_PROJECT'], 'hmrec_test')
+            override_data = json.loads(override_path.read_text(encoding='utf-8'))
+            self.assertEqual(
+                override_data['services']['gateway']['networks']['tunnel']['aliases'],
+                ['hm-gateway'],
+            )
+            self.assertEqual(
+                override_data['networks']['tunnel'],
+                {'external': True, 'name': 'cf-tunnel-net'},
+            )
+
 
 if __name__=='__main__':unittest.main()

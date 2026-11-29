@@ -296,6 +296,7 @@ def test_t3_rec_v2_cpu_p95_under_40ms_across_modes_cold_start_and_streams(
         assert "0000000028" in real_bal_ids
         assert "0000000024" in real_bal_ids
         assert "0000000018" in real_bal_ids
+        assert real_bal_ids.index("0000000028") < real_bal_ids.index("0000000024") < real_bal_ids.index("0000000018")
 
         disc_stream = client.post(
             f"/streams/{sid}/recommend",

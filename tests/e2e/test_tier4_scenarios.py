@@ -1518,6 +1518,9 @@ def test_t4_s7_postgres_v2_release_events_and_h_rollback(
     assert bal_body["fallback"] is False
     assert bal_body["items"]
     assert all(_TEN_DIGIT_RE.fullmatch(it["article_id"]) for it in bal_body["items"])
+    bal_ids = [it["article_id"] for it in bal_body["items"]]
+    assert {"0000000018", "0000000024", "0000000028"}.issubset(set(bal_ids))
+    assert bal_ids.index("0000000028") < bal_ids.index("0000000024") < bal_ids.index("0000000018")
 
     disc_stream = client.post(
         f"/streams/{sid}/recommend",
@@ -1531,6 +1534,8 @@ def test_t4_s7_postgres_v2_release_events_and_h_rollback(
     assert disc_body["items"]
     disc_ids = [it["article_id"] for it in disc_body["items"]]
     assert "0000000028" not in disc_ids
+    assert {"0000000018", "0000000024"}.issubset(set(disc_ids))
+    assert disc_ids.index("0000000024") < disc_ids.index("0000000018")
     catalog_by_id = {row["article_id"]: row for row in pl.read_parquet(v2_dir / "catalog.parquet").to_dicts()}
     disc_pcodes = [catalog_by_id[aid]["product_code"] for aid in disc_ids]
     assert len(disc_pcodes) == len(set(disc_pcodes))

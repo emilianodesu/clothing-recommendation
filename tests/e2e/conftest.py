@@ -35,6 +35,7 @@ def pytest_configure(config: pytest.Config) -> None:
         "tier2: Tier 2 boundary and corner-case E2E tests",
         "tier3: Tier 3 cross-feature pairwise combination E2E tests",
         "tier4: Tier 4 real-world shopper and operator E2E scenarios",
+        "tier5: Tier 5 adversarial coverage hardening E2E tests",
         "selfcheck: E2E harness and h-* baseline sanity checks",
         "requires_postgres: E2E tests requiring live PostgreSQL (HMREC_SERVING_TESTS=1)",
     ):

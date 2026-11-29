@@ -6,6 +6,7 @@ purchase), cold-start onboarding, balanced vs discovery modes, and searchable ca
 """
 
 from datetime import date, datetime, time, timedelta, timezone
+import html
 import os
 from uuid import uuid4
 
@@ -58,7 +59,16 @@ def _fetch_catalog_cached(
         params['index_group_name'] = index_group_name
     response = _client.get('/catalog', params=params)
     response.raise_for_status()
-    return response.json()
+    data = response.json()
+    if not isinstance(data, dict):
+        raise ValueError('Expected JSON object from /catalog')
+    total = data.get('total')
+    items = data.get('items')
+    if isinstance(total, bool) or not isinstance(total, int) or not isinstance(items, list):
+        raise ValueError('Malformed /catalog response')
+    if not all(isinstance(it, dict) and isinstance(it.get('article_id'), str) for it in items):
+        raise ValueError('Malformed /catalog items')
+    return data
 
 
 @st.cache_data(ttl=300, show_spinner=False, max_entries=512)
@@ -121,7 +131,10 @@ def main() -> None:
     def call_api(method: str, path: str, **kwargs) -> dict:
         response = client.request(method, path, **kwargs)
         response.raise_for_status()
-        return response.json()
+        data = response.json()
+        if not isinstance(data, dict):
+            raise ValueError(f'Expected JSON object from {path}')
+        return data
 
     try:
         st.session_state.setdefault('pending', None)
@@ -135,7 +148,17 @@ def main() -> None:
             st.session_state['demo_tab'] = 'Para ti'
 
         call_api('GET', '/health/ready')
-        streams = call_api('GET', '/streams')['items']
+        streams_payload = call_api('GET', '/streams')
+        streams = streams_payload.get('items')
+        if not isinstance(streams, list) or not all(
+            isinstance(s, dict)
+            and isinstance(s.get('stream_id'), str)
+            and isinstance(s.get('mode'), str)
+            and isinstance(s.get('release_id'), str)
+            and isinstance(s.get('data_as_of'), str)
+            for s in streams
+        ):
+            raise ValueError('Malformed /streams response')
         current = {s['stream_id']: s for s in streams if s['mode'] in ('simulation', 'synthetic')}
         if not current:
             st.info('La demostración se está preparando. Vuelve en unos momentos.')
@@ -167,15 +190,30 @@ def main() -> None:
         # Keep the chosen examples stable while interactions change their results.
         profile_context = (stream, release, str(cutoff))
         saved_profiles = st.session_state.get('descriptive_profiles', {})
-        if saved_profiles.get('context') != profile_context:
+        if not isinstance(saved_profiles, dict) or saved_profiles.get('context') != profile_context:
             saved_profiles = {'context': profile_context, 'items': []}
             try:
                 with st.spinner('Buscando perfiles con estilos reconocibles…'):
                     described = call_api('GET', f'/streams/{stream}/demo-profiles')
-                if described.get('release_id') == release:
-                    saved_profiles['items'] = described['items']
-                    st.session_state['descriptive_profiles'] = saved_profiles
-            except httpx.HTTPError:
+                raw_items = described.get('items')
+                if described.get('release_id') != release or not isinstance(raw_items, list):
+                    raise ValueError('Malformed /demo-profiles response')
+                valid_profiles = [
+                    p
+                    for p in raw_items
+                    if isinstance(p, dict)
+                    and isinstance(p.get('customer_id'), str)
+                    and p.get('customer_id')
+                    and isinstance(p.get('label'), str)
+                    and isinstance(p.get('description'), str)
+                    and isinstance(p.get('examples'), list)
+                    and all(isinstance(ex, dict) for ex in p['examples'])
+                ]
+                if len(valid_profiles) != len(raw_items):
+                    raise ValueError('Malformed /demo-profiles item')
+                saved_profiles['items'] = valid_profiles
+                st.session_state['descriptive_profiles'] = saved_profiles
+            except (httpx.HTTPError, ValueError):
                 st.caption(
                     'Los perfiles de ejemplo no están disponibles por el momento. Puedes probar como nuevo visitante.'
                 )
@@ -213,7 +251,7 @@ def main() -> None:
                         'Compra simulada guardada. Mostrando tu selección actualizada.',
                     ),
                 )
-            except httpx.HTTPError as error:
+            except (httpx.HTTPError, ValueError) as error:
                 terminal = (
                     isinstance(error, httpx.HTTPStatusError)
                     and 400 <= error.response.status_code < 500
@@ -265,7 +303,7 @@ def main() -> None:
                     st.session_state['switch_to_for_you'] = True
                 st.session_state['auto_refresh_trigger'] = True
                 st.rerun()
-            except httpx.HTTPError:
+            except (httpx.HTTPError, ValueError):
                 st.session_state['notice'] = (
                     'warning',
                     'No pudimos registrar tu interacción en este momento. Intenta de nuevo.',
@@ -356,19 +394,30 @@ def main() -> None:
             st.session_state['catalog_page'] = 1
             st.session_state['prev_catalog_query'] = (q_val, ig_val)
 
-        current_page = max(1, int(st.session_state.get('catalog_page', 1)))
+        raw_page = st.session_state.get('catalog_page', 1)
+        try:
+            if isinstance(raw_page, bool):
+                raise ValueError('Boolean catalog_page')
+            current_page = int(raw_page)
+        except (TypeError, ValueError, OverflowError):
+            current_page = 1
+            st.session_state['catalog_page'] = 1
+        if current_page < 1 or (current_page - 1) * 12 > 10_000_000:
+            current_page = 1
+            st.session_state['catalog_page'] = 1
         offset = (current_page - 1) * 12
         catalog = _fetch_catalog_cached(client, str(client.base_url), release, q_val, ig_val, offset, 12)
-        total_pages = max(1, (catalog['total'] + 11) // 12)
+        total_pages = max(1, (max(0, int(catalog['total'])) + 11) // 12)
         if current_page > total_pages:
             current_page = 1
             st.session_state['catalog_page'] = 1
             catalog = _fetch_catalog_cached(client, str(client.base_url), release, q_val, ig_val, 0, 12)
 
         filters_by_release = st.session_state.setdefault('catalog_filters_by_release', {})
-        if catalog.get('filters'):
-            filters_by_release[release] = catalog['filters']
-        catalog_filters = catalog.get('filters') or filters_by_release.get(release, {})
+        raw_filters = catalog.get('filters')
+        if isinstance(raw_filters, dict) and raw_filters:
+            filters_by_release[release] = raw_filters
+        catalog_filters = raw_filters if isinstance(raw_filters, dict) and raw_filters else filters_by_release.get(release, {})
 
         meta_cache = st.session_state.setdefault('catalog_meta_cache', {})
         for cat_item in catalog.get('items', []):
@@ -399,7 +448,9 @@ def main() -> None:
                     ('Prenda', 'Color'),
                     ('rec_filter_type', 'rec_filter_colour'),
                 ):
-                    options = [None, *catalog_filters.get(field, [])]
+                    raw_vals = catalog_filters.get(field)
+                    filter_vals = [v for v in raw_vals if isinstance(v, str)] if isinstance(raw_vals, list) else []
+                    options = [None, *filter_vals]
                     if st.session_state.get(filter_key) not in options:
                         st.session_state[filter_key] = None
                     val = column.selectbox(
@@ -435,13 +486,14 @@ def main() -> None:
                             headers={'Authorization': 'Bearer ' + os.environ.get('HM_APP_PASSWORD', '')},
                         )
                     st.session_state['comparison'] = before if before and before['context'] == context else None
-                    if not st.session_state.get('notice'):
-                        st.session_state['notice'] = (
-                            'success',
-                            'Recomendaciones actualizadas con tu última selección.',
-                        )
-                    st.rerun()
-                except httpx.HTTPError:
+                    if refresh:
+                        if not st.session_state.get('notice'):
+                            st.session_state['notice'] = (
+                                'success',
+                                'Recomendaciones actualizadas con tu última selección.',
+                            )
+                        st.rerun()
+                except (httpx.HTTPError, ValueError):
                     st.error(
                         'No pudimos actualizar la selección. Tus compras guardadas se conservan; '
                         'vuelve a pulsar «Actualizar recomendaciones».'
@@ -457,7 +509,12 @@ def main() -> None:
                 rec_payload['preferences'] = preferences
 
             result = call_api('POST', f'/streams/{stream}/recommend', json=rec_payload)
-            ranked = [item['article_id'] for item in result['items']]
+            rec_items = result.get('items')
+            if not isinstance(rec_items, list) or not all(
+                isinstance(it, dict) and isinstance(it.get('article_id'), str) for it in rec_items
+            ):
+                raise ValueError('Malformed /recommend response')
+            ranked = [item['article_id'] for item in rec_items]
             comparison = st.session_state.get('comparison')
             previous = comparison['items'] if comparison and comparison['context'] == context else None
             st.session_state['last_selection'] = {'context': context, 'items': ranked}
@@ -466,7 +523,7 @@ def main() -> None:
                 '<h2 style="font-size: 22px; font-weight: 500; margin: 1.2rem 0 0.2rem 0;">Recomendado para ti</h2>',
                 unsafe_allow_html=True,
             )
-            if result['fallback']:
+            if result.get('fallback'):
                 st.caption(
                     'Sin compras recientes para esta selección: mostramos tendencias personalizadas o populares.'
                 )
@@ -494,13 +551,14 @@ def main() -> None:
             if ranked:
                 try:
                     extra = call_api('POST', '/articles/details', json={'article_ids': ranked})
-                    if extra.get('release_id', release) == release:
+                    if extra.get('release_id', release) == release and isinstance(extra.get('items'), list):
                         for det_item in extra['items']:
-                            aid = det_item['article_id']
-                            merged = {**det_item, **meta_cache.get(aid, {})}
-                            details[aid] = merged
-                            meta_cache[aid] = merged
-                except httpx.HTTPError:
+                            if isinstance(det_item, dict) and isinstance(det_item.get('article_id'), str):
+                                aid = det_item['article_id']
+                                merged = {**det_item, **meta_cache.get(aid, {})}
+                                details[aid] = merged
+                                meta_cache[aid] = merged
+                except (httpx.HTTPError, ValueError):
                     pass  # Keep UI usable while API and UI roll out independently.
 
             detail_aid = st.session_state.get('detail_article_id')
@@ -549,8 +607,9 @@ def main() -> None:
                     if info.get('colour_group_name'):
                         st.caption(label(info['colour_group_name']))
                     st.caption(f'ART. {article}')
+                    reason_key = item.get('reason')
                     badge_label, badge_css = REASON_BADGES.get(
-                        item['reason'],
+                        reason_key if isinstance(reason_key, str) else 'popular_7d',
                         ('TENDENCIA 7 DÍAS', 'atelier-badge-popular'),
                     )
                     st.markdown(
@@ -678,7 +737,7 @@ def main() -> None:
                     if caption_parts:
                         st.caption(' · '.join(caption_parts))
                     st.markdown(
-                        f'<span class="atelier-badge atelier-badge-popular">ART. {article}</span>',
+                        f'<span class="atelier-badge atelier-badge-popular">ART. {html.escape(str(article), quote=True)}</span>',
                         unsafe_allow_html=True,
                     )
                     c_det, c_fav, c_buy = st.columns(3)
@@ -721,7 +780,7 @@ def main() -> None:
                 'compradores.'
             )
 
-    except httpx.HTTPError:
+    except (httpx.HTTPError, ValueError):
         st.error(
             'No pudimos cargar la demostración. Recarga la página en unos momentos; tus compras confirmadas se '
             'conservan.'

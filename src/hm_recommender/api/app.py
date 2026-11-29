@@ -5,6 +5,7 @@ import hashlib
 import hmac
 import os
 from pathlib import Path
+import re
 import threading
 import time
 from typing import Callable
@@ -125,7 +126,8 @@ def create_app(
         form_data = urllib.parse.parse_qs(raw_body.decode('utf-8', errors='ignore'))
         username = (form_data.get('username') or [''])[0].strip()
         password = (form_data.get('password') or [''])[0]
-        remember = bool(form_data.get('remember'))
+        remember_raw = (form_data.get('remember') or [''])[0].strip().lower()
+        remember = remember_raw in {'1', 'true', 'on', 'yes'}
 
         hashes = load_user_hashes()
         if not verify_user_credentials(username, password, hashes):
@@ -192,12 +194,12 @@ def create_app(
         # 3. Unauthenticated request:
         user_agent = request.headers.get('user-agent', '')
         accept = request.headers.get('accept', '')
-        forwarded_uri = request.headers.get('x-forwarded-uri', '')
+        forwarded_uri = re.sub(r'^/+', '/', request.headers.get('x-forwarded-uri', ''))
 
         # Automated server checks or WebSocket/health probes without credentials -> return 401:
         if (
             forwarded_uri.startswith('/_stcore/')
-            or 'text/html' not in accept
+            or 'text/html' not in accept.lower()
         ):
             return Response(status_code=401, headers={'WWW-Authenticate': 'Basic realm="restricted"'})
 
@@ -260,6 +262,8 @@ def create_app(
 
     @app.post('/admin/releases/prepare', dependencies=[Depends(admin)])
     def prepare(request: PrepareRequest):
+        if '\x00' in request.directory:
+            raise HTTPException(status_code=400, detail='Invalid package directory')
         relative = Path(request.directory)
         candidate = root / relative
         if (

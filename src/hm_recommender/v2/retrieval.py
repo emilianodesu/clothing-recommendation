@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence, Set as AbstractSet
 from dataclasses import asdict, dataclass
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 import json
 import math
 from pathlib import Path
@@ -136,6 +136,22 @@ def _bin_age_scalar(raw_age: object) -> str:
 def _validate_cutoff(cutoff: date) -> None:
     if type(cutoff) is not date:
         raise ValueError('Explicit date cutoff required')
+
+
+def _event_utc_date(raw_time: object) -> date | None:
+    if raw_time is None:
+        return None
+    if isinstance(raw_time, datetime):
+        dt = raw_time.astimezone(timezone.utc) if raw_time.tzinfo is not None else raw_time
+        return dt.date()
+    if isinstance(raw_time, date):
+        return raw_time
+    if isinstance(raw_time, str):
+        parsed = datetime.fromisoformat(raw_time)
+        if parsed.tzinfo is not None:
+            parsed = parsed.astimezone(timezone.utc)
+        return parsed.date()
+    return None
 
 
 @dataclass(frozen=True)
@@ -813,12 +829,22 @@ class MultiCandidateRetriever:
         art_lf = articles.lazy() if isinstance(articles, pl.DataFrame) else articles
         cust_lf = customers.lazy() if isinstance(customers, pl.DataFrame) else customers
 
-        past_tx = tx_lf.filter(pl.col('t_dat') < pl.lit(cutoff))
+        past_tx = tx_lf.filter(
+            (pl.col('t_dat') < pl.lit(cutoff))
+            & pl.col('article_id').is_not_null()
+            & (pl.col('article_id').cast(pl.String, strict=False) != '')
+        )
 
         art_cols = set(art_lf.collect_schema().names())
         art_exprs: list[pl.Expr] = [pl.col('article_id').cast(pl.String, strict=False)]
         if 'product_code' in art_cols:
-            art_exprs.append(pl.col('product_code').cast(pl.String, strict=False).alias('product_code'))
+            pc_expr = pl.col('product_code').cast(pl.String, strict=False)
+            art_exprs.append(
+                pl.when(pc_expr == '')
+                .then(pl.lit(None, dtype=pl.String))
+                .otherwise(pc_expr)
+                .alias('product_code')
+            )
         else:
             art_exprs.append(pl.lit(None, dtype=pl.String).alias('product_code'))
         for field_name in CONTENT_FIELDS:
@@ -826,7 +852,13 @@ class MultiCandidateRetriever:
                 art_exprs.append(pl.col(field_name).cast(pl.String, strict=False).fill_null('').alias(field_name))
             else:
                 art_exprs.append(pl.lit('', dtype=pl.String).alias(field_name))
-        norm_articles = art_lf.select(art_exprs)
+        norm_articles = (
+            art_lf
+            .select(art_exprs)
+            .filter(pl.col('article_id').is_not_null() & (pl.col('article_id') != ''))
+            .sort(['article_id', 'product_code', *CONTENT_FIELDS], nulls_last=True)
+            .unique('article_id', keep='first', maintain_order=True)
+        )
 
         catalog = (
             past_tx
@@ -846,13 +878,31 @@ class MultiCandidateRetriever:
         if cust_lf is not None:
             cust_cols = set(cust_lf.collect_schema().names())
             if 'customer_id' in cust_cols and 'age' in cust_cols:
+                age_val_expr = cast_age_expr('age')
+                valid_age_expr = (
+                    pl.when(
+                        age_val_expr.is_null()
+                        | age_val_expr.is_nan()
+                        | age_val_expr.is_infinite()
+                        | (age_val_expr < 10.0)
+                        | (age_val_expr > 110.0)
+                    )
+                    .then(pl.lit(None, dtype=pl.Float32))
+                    .otherwise(age_val_expr)
+                    .alias('_valid_age')
+                )
                 cust_age_df = (
                     cust_lf
-                    .select(pl.col('customer_id').cast(pl.String, strict=False), age_bin_expr('age'))
-                    .filter(pl.col('customer_id').is_not_null())
-                    .unique('customer_id', keep='first')
+                    .select(
+                        pl.col('customer_id').cast(pl.String, strict=False),
+                        age_bin_expr('age'),
+                        valid_age_expr,
+                    )
+                    .filter(pl.col('customer_id').is_not_null() & (pl.col('customer_id') != ''))
                     .filter(pl.col('age_bin') != 'unknown')
-                    .sort('customer_id')
+                    .sort(['customer_id', '_valid_age', 'age_bin'])
+                    .unique('customer_id', keep='first', maintain_order=True)
+                    .drop('_valid_age')
                     .collect(engine='streaming')
                 )
 
@@ -868,7 +918,11 @@ class MultiCandidateRetriever:
 
         hist_df = (
             past_tx
-            .filter((pl.col('t_dat') >= pl.lit(hist_lower)) & pl.col('customer_id').is_not_null())
+            .filter(
+                (pl.col('t_dat') >= pl.lit(hist_lower))
+                & pl.col('customer_id').is_not_null()
+                & (pl.col('customer_id').cast(pl.String, strict=False) != '')
+            )
             .join(catalog.select('article_id', 'node').lazy(), on='article_id', how='inner')
             .group_by('customer_id', 'node', 't_dat')
             .agg(pl.len().cast(pl.Float64).alias('cnt'))
@@ -981,15 +1035,17 @@ class MultiCandidateRetriever:
 
     def _resolve_seg_key(self, age_bin: str, pref_ig: str) -> tuple[str, str]:
         if pref_ig:
-            k1 = (age_bin, pref_ig)
-            if k1 in self._seg_key_to_id:
-                return k1
+            if age_bin != 'unknown':
+                k1 = (age_bin, pref_ig)
+                if k1 in self._seg_key_to_id:
+                    return k1
             k2 = (_ALL_SEG, pref_ig)
             if k2 in self._seg_key_to_id:
                 return k2
-        k3 = (age_bin, _ALL_SEG)
-        if k3 in self._seg_key_to_id:
-            return k3
+        if age_bin != 'unknown':
+            k3 = (age_bin, _ALL_SEG)
+            if k3 in self._seg_key_to_id:
+                return k3
         return (_ALL_SEG, _ALL_SEG)
 
     def retrieve(
@@ -1227,6 +1283,9 @@ class MultiCandidateRetriever:
         if live_events is not None:
             for ev in live_events:
                 if isinstance(ev, Mapping):
+                    ev_date = _event_utc_date(ev.get('event_time'))
+                    if ev_date is not None and ev_date >= self.cutoff:
+                        continue
                     art_id = str(ev.get('article_id', ''))
                     kind = str(ev.get('kind', ''))
                     raw_w = ev.get('weight')
@@ -1354,15 +1413,17 @@ class MultiCandidateRetriever:
                 pref_ig = str(preferences['index_group_name'])
 
         seg_key = self._resolve_seg_key(age_b, pref_ig)
-        seg_nodes, seg_scores, seg_ranks = self._seg_pop_arrays[seg_key]
-        for ni, sc, rk in zip(
-            seg_nodes[:cfg.segment_pop_limit],
-            seg_scores[:cfg.segment_pop_limit],
-            seg_ranks[:cfg.segment_pop_limit],
-        ):
-            sc_list, rk_list = _ensure_node(int(ni))
-            sc_list[5] = float(sc)
-            rk_list[5] = int(rk)
+        has_real_segment = ((age_b != 'unknown') or (pref_ig != '')) and (seg_key != (_ALL_SEG, _ALL_SEG))
+        if has_real_segment:
+            seg_nodes, seg_scores, seg_ranks = self._seg_pop_arrays[seg_key]
+            for ni, sc, rk in zip(
+                seg_nodes[:cfg.segment_pop_limit],
+                seg_scores[:cfg.segment_pop_limit],
+                seg_ranks[:cfg.segment_pop_limit],
+            ):
+                sc_list, rk_list = _ensure_node(int(ni))
+                sc_list[5] = float(sc)
+                rk_list[5] = int(rk)
 
         # 5b. pop7d
         for ni, sc, rk in zip(
@@ -1388,6 +1449,8 @@ class MultiCandidateRetriever:
             for prio_idx, (rk_idx, reason_tag) in enumerate(
                 zip(range(len(REASON_PRIORITY)), EXPLAINABLE_REASONS)
             ):
+                if rk_idx == 5 and not has_real_segment:
+                    continue
                 if rk_list[rk_idx] < sentinel:
                     primary_reason = reason_tag
                     reason_prio = prio_idx

@@ -18,6 +18,7 @@ from hm_recommender.v2.retrieval import (
     MISSING_RANK_SENTINEL,
     RANK_COLUMNS,
     SCORE_COLUMNS,
+    _event_utc_date,
     age_bin_expr,
     cast_age_expr,
 )
@@ -692,7 +693,11 @@ class V2FeatureContext:
         art_lf = articles.lazy() if isinstance(articles, pl.DataFrame) else articles
         cust_lf = customers.lazy() if isinstance(customers, pl.DataFrame) else customers
 
-        past_tx = tx_lf.filter(pl.col('t_dat') < pl.lit(cutoff))
+        past_tx = tx_lf.filter(
+            (pl.col('t_dat') < pl.lit(cutoff))
+            & pl.col('article_id').is_not_null()
+            & (pl.col('article_id').cast(pl.String, strict=False) != '')
+        )
         tx_cols = set(past_tx.collect_schema().names())
 
         # Normalize articles (deduplicated by article_id)
@@ -717,14 +722,30 @@ class V2FeatureContext:
         norm_articles = (
             art_lf
             .select(art_exprs)
-            .filter(pl.col('article_id').is_not_null())
-            .unique('article_id', keep='first')
+            .filter(pl.col('article_id').is_not_null() & (pl.col('article_id') != ''))
+            .sort(
+                [
+                    'article_id',
+                    'product_code',
+                    'product_type_name',
+                    'product_group_name',
+                    'colour_group_name',
+                    'graphical_appearance_name',
+                    'index_group_name',
+                    'garment_group_name',
+                    'detail_desc',
+                    'prod_name',
+                    'department_no',
+                ],
+                nulls_last=True,
+            )
+            .unique('article_id', keep='first', maintain_order=True)
         )
 
         # Pass 1: first_seen & last_seen per article_id
         item_dates = (
             past_tx
-            .filter(pl.col('article_id').is_not_null())
+            .filter(pl.col('article_id').is_not_null() & (pl.col('article_id').cast(pl.String, strict=False) != ''))
             .group_by('article_id')
             .agg(
                 pl.col('t_dat').min().alias('first_seen'),
@@ -830,9 +851,10 @@ class V2FeatureContext:
 
                 cust_base = (
                     cust_lf
-                    .filter(pl.col('customer_id').is_not_null())
                     .select(c_exprs)
-                    .unique('customer_id', keep='first')
+                    .filter(pl.col('customer_id').is_not_null() & (pl.col('customer_id') != ''))
+                    .sort(['customer_id', 'age_missing', 'age', 'club_active', 'news_freq_code', 'fn_active', 'user_active_flag'])
+                    .unique('customer_id', keep='first', maintain_order=True)
                     .collect(engine='streaming')
                 )
             else:
@@ -952,7 +974,11 @@ class V2FeatureContext:
         # 180d histories & user behavioral aggregates
         tx180 = (
             past_tx
-            .filter((pl.col('t_dat') >= pl.lit(start180)) & pl.col('customer_id').is_not_null())
+            .filter(
+                (pl.col('t_dat') >= pl.lit(start180))
+                & pl.col('customer_id').is_not_null()
+                & (pl.col('customer_id').cast(pl.String, strict=False) != '')
+            )
             .join(catalog.select('article_id', 'product_code', 'index_group_name').lazy(), on='article_id', how='inner')
         )
 
@@ -1298,6 +1324,9 @@ class V2FeatureContext:
         if live_events is not None:
             for ev in live_events:
                 if isinstance(ev, Mapping):
+                    ev_date = _event_utc_date(ev.get('event_time'))
+                    if ev_date is not None and ev_date >= self.cutoff:
+                        continue
                     art_id = str(ev.get('article_id', ''))
                     kind = str(ev.get('kind', ''))
                     raw_w = ev.get('weight')
@@ -1337,8 +1366,8 @@ class V2FeatureContext:
             for c in RANK_COLUMNS
         ]).astype(np.float32, copy=False)
 
-        # Fast exact parity path when neither live_events nor preferences are active
-        if live_events is None and preferences is None:
+        # Fast exact parity path when neither valid live_events nor preferences are active
+        if not parsed_events and preferences is None:
             u_idx_arr = np.full(n_rows, u_i, dtype=np.int64)
             mat = self._compute_batch_matrix(u_idx_arr, i_idx_arr, cand_scores, cand_ranks)
             if not np.isfinite(mat).all():

@@ -418,7 +418,7 @@ class LatentContentIndex:
             return np.empty(0, dtype=np.int32), np.empty(0, dtype=np.float32)
 
         u = np.asarray(user_vec, dtype=np.float32)
-        if u.shape != (self.k,) or float(np.linalg.norm(u)) <= 1e-12:
+        if u.shape != (self.k,) or not np.isfinite(u).all() or float(np.linalg.norm(u)) <= 1e-12:
             return np.empty(0, dtype=np.int32), np.empty(0, dtype=np.float32)
 
         scores = (self.svd_v @ (u * self.sqrt_sigma)).astype(np.float32, copy=False)
