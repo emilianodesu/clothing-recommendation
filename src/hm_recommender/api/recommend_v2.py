@@ -565,12 +565,22 @@ class TwoStageState:
         )
 
         # Calibrated live-session signal bonus (0 effect on /recommend when direct_live_weights is empty)
+        spread = max(1.0, float(scores.max() - scores.min())) if scores.size else 1.0
         if direct_live_weights:
-            spread = max(1.0, float(scores.max() - scores.min())) if scores.size else 1.0
             for idx, node_i in enumerate(cand_nodes):
                 lw = direct_live_weights.get(node_i)
                 if lw is not None and lw > 0.0:
                     scores[idx] += (spread + 1.0) * (1.0 + 4.0 * lw)
+
+        # Keep explicit onboarding section preference respected during active live sessions
+        explicit_ig = pref_dict.get('index_group_name') if pref_dict is not None else None
+        if explicit_ig and not is_cold_start:
+            ig_articles = self.filter_index.get('index_group_name', {}).get(explicit_ig)
+            if ig_articles:
+                section_bonus = (spread + 0.5) * 0.75
+                for idx, aid in enumerate(cand_article_ids):
+                    if aid in ig_articles:
+                        scores[idx] += section_bonus
 
         order = sorted(
             range(n_cands),

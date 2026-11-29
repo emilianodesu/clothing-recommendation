@@ -574,6 +574,15 @@ p.caption {
     line-height: 1.55 !important;
 }
 
+/* Compact card action buttons (Ver detalle / ♡ Favorito / Comprar) */
+[data-testid="stVerticalBlockBorderWrapper"] [data-testid="stHorizontalBlock"] [data-testid="stButton"] button {
+    font-size: 10.5px !important;
+    letter-spacing: 0.04em !important;
+    padding: 0.35rem 0.25rem !important;
+    min-height: 34px !important;
+    white-space: nowrap !important;
+}
+
 @media (max-width: 768px) {
     .minimal-title {
         font-size: 26px !important;
