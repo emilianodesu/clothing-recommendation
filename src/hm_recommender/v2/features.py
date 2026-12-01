@@ -1309,7 +1309,7 @@ class V2FeatureContext:
         candidates: pl.DataFrame,
         *,
         customer_id: str,
-        live_events: Sequence[tuple[str, str]] | Sequence[Mapping[str, object]] | None = None,
+        live_events: Sequence[tuple[str, str] | tuple[str, str, float]] | Sequence[Mapping[str, object]] | None = None,
         preferences: Mapping[str, object] | None = None,
     ) -> tuple[np.ndarray, bool]:
         if not isinstance(candidates, pl.DataFrame):
@@ -1334,12 +1334,12 @@ class V2FeatureContext:
                 else:
                     art_id = str(ev[0])
                     kind = str(ev[1])
-                    mult = 1.0
+                    mult = 1.0 if len(ev) < 3 or ev[2] is None else float(ev[2])  # type: ignore[arg-type]
                 if kind not in EVENT_KIND_WEIGHTS:
                     raise ValueError(f'Unknown live event kind: {kind}')
                 w_f = EVENT_KIND_WEIGHTS[kind] * mult
                 i_idx = self._article_to_idx.get(art_id)
-                if i_idx is not None and math.isfinite(w_f) and w_f > 0.0:
+                if i_idx is not None and math.isfinite(mult) and math.isfinite(w_f) and w_f > 0.0:
                     parsed_events.append((i_idx, kind, float(w_f)))
 
         u_i = self._user_to_idx.get(str(customer_id), self._n_users)
@@ -1445,8 +1445,16 @@ class V2FeatureContext:
 
         # Apply live events in-session
         if has_valid_live:
-            numer = dense_aff * np.float32(base_count180)
-            total_live_w = 0.0
+            max_live_w = max(w_f for _, _, w_f in parsed_events)
+            scale_max = max(float(base_count180), max_live_w)
+            if scale_max > 1e100 or scale_max < 1e-100:
+                aff_scale = scale_max
+            else:
+                aff_scale = 1.0
+            base_w_scaled = float(base_count180) / aff_scale
+
+            numer = dense_aff.astype(np.float64, copy=True) * base_w_scaled
+            total_live_w_scaled = 0.0
             live_item_weights: dict[int, float] = {}
             live_purchase_counts: dict[int, float] = {}
             live_pc_weights: dict[int, float] = {}
@@ -1455,41 +1463,45 @@ class V2FeatureContext:
             n_live_purchases = 0.0
 
             for ev_item, kind, w_f in parsed_events:
-                total_live_w += w_f
+                w_scaled = w_f / aff_scale
+                total_live_w_scaled += w_scaled
                 live_item_weights[ev_item] = live_item_weights.get(ev_item, 0.0) + w_f
                 for f_idx in range(len(AFFINITY_ATTR_FIELDS)):
                     ac = int(self._item_attr_codes[ev_item, f_idx])
                     if ac >= 0:
-                        numer[ac] += np.float32(w_f)
+                        numer[ac] += w_scaled
                 pc_c = int(self._item_pc_idx[ev_item])
                 if pc_c >= 0:
                     live_pc_weights[pc_c] = live_pc_weights.get(pc_c, 0.0) + w_f
                 p_val = float(self._item_feat_matrix[ev_item, 0])
                 if p_val > 0.0:
-                    live_price_w += w_f
-                    live_price_sum += w_f * p_val
+                    live_price_w += w_scaled
+                    live_price_sum += w_scaled * p_val
                 if kind == 'purchase':
                     n_live_purchases += 1.0
                     live_purchase_counts[ev_item] = live_purchase_counts.get(ev_item, 0.0) + 1.0
 
-            denom = np.float32(base_count180 + total_live_w)
-            if denom > 0.0:
+            denom = base_w_scaled + total_live_w_scaled
+            if denom > 0.0 and math.isfinite(denom):
                 dense_aff = (numer / denom).astype(np.float32, copy=False)
 
+            f32_max = float(np.finfo(np.float32).max)
             base_user[10] = np.float32(0.0)  # user_recency = 0.0 (live session)
             if n_live_purchases > 0.0:
-                base_user[6] += np.float32(n_live_purchases)
-                base_user[7] += np.float32(n_live_purchases)
-                base_user[8] += np.float32(n_live_purchases)
-                base_user[9] += np.float32(n_live_purchases)
-            if live_price_w > 0.0:
+                base_user[6] = np.float32(min(float(base_user[6]) + n_live_purchases, f32_max))
+                base_user[7] = np.float32(min(float(base_user[7]) + n_live_purchases, f32_max))
+                base_user[8] = np.float32(min(float(base_user[8]) + n_live_purchases, f32_max))
+                base_user[9] = np.float32(min(float(base_user[9]) + n_live_purchases, f32_max))
+            if live_price_w > 0.0 and math.isfinite(live_price_w) and math.isfinite(live_price_sum):
                 if base_count180 > 0.0 and float(base_user[11]) > 0.0:
-                    base_user[11] = np.float32(
-                        (float(base_user[11]) * base_count180 + live_price_sum)
-                        / (base_count180 + live_price_w)
+                    avg_p = (
+                        (float(base_user[11]) * base_w_scaled + live_price_sum)
+                        / (base_w_scaled + live_price_w)
                     )
                 else:
-                    base_user[11] = np.float32(live_price_sum / live_price_w)
+                    avg_p = live_price_sum / live_price_w
+                if math.isfinite(avg_p):
+                    base_user[11] = np.float32(min(avg_p, f32_max))
 
             # Update pair and product_code features for candidate rows matching live events
             for r_i in range(n_rows):
@@ -1497,18 +1509,24 @@ class V2FeatureContext:
                 lw = live_item_weights.get(item_i)
                 if lw is not None:
                     pair_feats[r_i, 4] = np.float32(0.0)
-                    pair_feats[r_i, 5] += np.float32(lw)
+                    new_decay = float(pair_feats[r_i, 5]) + lw
+                    if not math.isfinite(new_decay) or new_decay > f32_max:
+                        new_decay = f32_max
+                    pair_feats[r_i, 5] = np.float32(new_decay)
                     lp = live_purchase_counts.get(item_i)
                     if lp is not None:
-                        pair_feats[r_i, 0] += np.float32(lp)
-                        pair_feats[r_i, 1] += np.float32(lp)
-                        pair_feats[r_i, 2] += np.float32(lp)
-                        pair_feats[r_i, 3] += np.float32(lp)
+                        pair_feats[r_i, 0] = np.float32(min(float(pair_feats[r_i, 0]) + lp, f32_max))
+                        pair_feats[r_i, 1] = np.float32(min(float(pair_feats[r_i, 1]) + lp, f32_max))
+                        pair_feats[r_i, 2] = np.float32(min(float(pair_feats[r_i, 2]) + lp, f32_max))
+                        pair_feats[r_i, 3] = np.float32(min(float(pair_feats[r_i, 3]) + lp, f32_max))
                 pc_c = int(pc_idx_arr[r_i])
                 if pc_c >= 0:
                     lpc = live_pc_weights.get(pc_c)
                     if lpc is not None:
-                        pair_feats[r_i, 6] += np.float32(lpc)
+                        new_pc_w = float(pair_feats[r_i, 6]) + lpc
+                        if not math.isfinite(new_pc_w) or new_pc_w > f32_max:
+                            new_pc_w = f32_max
+                        pair_feats[r_i, 6] = np.float32(new_pc_w)
                         pair_feats[r_i, 7] = np.float32(0.0)
 
         if preferences is not None and not has_valid_live and base_count180 <= 0.0:

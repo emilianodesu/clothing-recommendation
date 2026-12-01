@@ -477,7 +477,11 @@ def _build_cooccurrence_matrix(
     cooc_lower = cutoff - timedelta(days=cfg.cooc_days)
     unique_baskets = (
         past_tx
-        .filter((pl.col('t_dat') >= pl.lit(cooc_lower)) & pl.col('customer_id').is_not_null())
+        .filter(
+            (pl.col('t_dat') >= pl.lit(cooc_lower))
+            & pl.col('customer_id').is_not_null()
+            & (pl.col('customer_id') != '')
+        )
         .join(catalog.select('article_id', 'node').lazy(), on='article_id', how='inner')
         .with_columns(((pl.col('t_dat') - pl.lit(cooc_lower)).dt.total_days() // 7).alias('week'))
         .group_by('customer_id', 'week', 'node')

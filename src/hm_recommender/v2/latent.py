@@ -208,6 +208,7 @@ def _build_bm25_interaction_csr(
             (pl.col('t_dat') >= pl.lit(lower))
             & (pl.col('t_dat') < pl.lit(cutoff))
             & pl.col('customer_id').is_not_null()
+            & (pl.col('customer_id') != '')
         )
         .join(nodes_df.lazy(), on='article_id', how='inner')
         .with_columns(
@@ -390,7 +391,7 @@ class LatentContentIndex:
             return np.zeros((self.k,), dtype=np.float32)
 
         idx = np.asarray(article_indices, dtype=np.int64)
-        w = np.asarray(weights, dtype=np.float32)
+        w = np.asarray(weights, dtype=np.float64)
         if idx.shape != w.shape or idx.ndim != 1:
             raise ValueError('article_indices and weights must be 1D arrays of equal length')
 
@@ -400,11 +401,16 @@ class LatentContentIndex:
 
         idx_v = idx[valid]
         w_v = w[valid]
-        raw = (w_v @ self.svd_v[idx_v]) * self.sqrt_sigma
-        norm = float(np.linalg.norm(raw))
-        if norm <= 1e-12:
+        max_abs = float(np.max(np.abs(w_v)))
+        if not math.isfinite(max_abs) or max_abs <= 0.0:
             return np.zeros((self.k,), dtype=np.float32)
-        return (raw / np.float32(norm)).astype(np.float32, copy=False)
+        w_scaled = (w_v / max_abs).astype(np.float32, copy=False)
+        raw = (w_scaled @ self.svd_v[idx_v]) * self.sqrt_sigma
+        raw_64 = raw.astype(np.float64, copy=False)
+        norm = float(np.linalg.norm(raw_64))
+        if not math.isfinite(norm) or norm <= 1e-12:
+            return np.zeros((self.k,), dtype=np.float32)
+        return (raw_64 / norm).astype(np.float32, copy=False)
 
     def query_latent(
         self,
@@ -442,7 +448,7 @@ class LatentContentIndex:
             return np.empty(0, dtype=np.int32), np.empty(0, dtype=np.float32)
 
         idx = np.asarray(article_indices, dtype=np.int64)
-        w = np.asarray(weights, dtype=np.float32)
+        w = np.asarray(weights, dtype=np.float64)
         if idx.shape != w.shape or idx.ndim != 1:
             raise ValueError('article_indices and weights must be 1D arrays of equal length')
 
@@ -450,12 +456,18 @@ class LatentContentIndex:
         if not np.any(valid):
             return np.empty(0, dtype=np.int32), np.empty(0, dtype=np.float32)
 
-        profile = np.asarray(w[valid] @ self.content_tfidf[idx[valid]], dtype=np.float32).ravel()
-        norm = float(np.linalg.norm(profile))
-        if norm <= 1e-12:
+        w_v = w[valid]
+        max_abs = float(np.max(np.abs(w_v)))
+        if not math.isfinite(max_abs) or max_abs <= 0.0:
+            return np.empty(0, dtype=np.int32), np.empty(0, dtype=np.float32)
+        w_scaled = (w_v / max_abs).astype(np.float32, copy=False)
+        profile = np.asarray(w_scaled @ self.content_tfidf[idx[valid]], dtype=np.float32).ravel()
+        profile_64 = profile.astype(np.float64, copy=False)
+        norm = float(np.linalg.norm(profile_64))
+        if not math.isfinite(norm) or norm <= 1e-12:
             return np.empty(0, dtype=np.int32), np.empty(0, dtype=np.float32)
 
-        profile /= np.float32(norm)
+        profile = (profile_64 / norm).astype(np.float32, copy=False)
         scores = np.asarray(self.content_tfidf.dot(profile), dtype=np.float32).ravel()
         if exclude_indices is not None:
             ex = np.asarray(exclude_indices, dtype=np.int64)

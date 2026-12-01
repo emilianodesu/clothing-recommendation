@@ -72,7 +72,7 @@ def check_file_links(md_file: Path, root: Path) -> tuple[int, list[dict[str, obj
                     fence_char = marker[0]
                     fence_len = len(marker)
                     continue
-            elif marker[0] == fence_char and len(marker) >= fence_len:
+            elif marker[0] == fence_char and len(marker) >= fence_len and not line[fence_match.end():].strip():
                 in_fence = False
                 fence_char = ""
                 fence_len = 0

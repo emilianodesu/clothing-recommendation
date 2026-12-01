@@ -1516,6 +1516,23 @@ def test_t5_v2_retrieval_segment_skew_cold_reason_dup_customers_and_empty_ids(tm
     state = rec_v2.load_state(manifest._root)
     assert state._resolve_seg_key("unknown", "Menswear") == ret_1._resolve_seg_key("unknown", "Menswear")
 
+    # Empty-string customer_id transactions must also be excluded from cooccurrence and BM25 CSR builders
+    v2_lat = importlib.import_module("hm_recommender.v2.latent")
+    tx_empty_only = pl.DataFrame(
+        [
+            ("2020-09-14", "", "0000000000", 0.04, 2),
+            ("2020-09-14", "", "0000000001", 0.04, 2),
+        ],
+        schema=["t_dat", "customer_id", "article_id", "price", "sales_channel_id"],
+        orient="row",
+    ).with_columns(pl.col("t_dat").str.to_date(), pl.col("price").cast(pl.Float64), pl.col("sales_channel_id").cast(pl.Int8))
+    cooc_empty = v2_ret._build_cooccurrence_matrix(ret_1.catalog, tx_empty_only.lazy(), cutoff, rcfg)
+    assert cooc_empty.nnz == 0
+    bm25_empty = v2_lat._build_bm25_interaction_csr(
+        tx_empty_only.lazy(), ret_1.catalog, cutoff, window_days=180, half_life_days=30.0, k1=1.2, b=0.75
+    )
+    assert bm25_empty.shape[0] == 0 and bm25_empty.nnz == 0
+
 
 @pytest.mark.tier5
 @pytest.mark.requires_postgres
@@ -1940,6 +1957,77 @@ def test_t5_ui_profile_switch_notices_non_dict_json_and_xss(
         assert not app_prof_bad.exception
         assert "perfiles de ejemplo no están disponibles" in visible_text(app_prof_bad).lower()
 
+    # Iter-3 GAP-I3-1: Unhashable / int nested metadata across /catalog, /articles/details (with empty /catalog), and /demo-profiles examples
+    def _bad_meta_catalog_transport(request: httpx.Request) -> httpx.Response:
+        resp = adapter.handle(request)
+        if request.url.path == "/catalog" and resp.status_code == 200:
+            data = json.loads(resp.content.decode("utf-8"))
+            if data.get("items"):
+                data["items"][0]["product_type_name"] = ["Dress"]
+                data["items"][0]["colour_group_name"] = {"bad": 1}
+                data["items"][0]["index_group_name"] = 123
+            return httpx.Response(200, json=data)
+        return resp
+
+    with ui_apptest_session(_bad_meta_catalog_transport, default_timeout=25) as app_bad_cat_meta:
+        assert not app_bad_cat_meta.exception
+        assert not app_bad_cat_meta.error
+
+    def _bad_meta_details_empty_cat_transport(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/catalog":
+            return httpx.Response(200, json={"release_id": v2_id, "total": 0, "items": [], "filters": {}})
+        resp = adapter.handle(request)
+        if request.url.path == "/articles/details" and resp.status_code == 200:
+            data = json.loads(resp.content.decode("utf-8"))
+            for item in data.get("items", []):
+                item["product_type_name"] = ["Dress"]
+                item["colour_group_name"] = {"bad": 1}
+                item["index_group_name"] = 123
+                item["graphical_appearance_name"] = ["Solid"]
+                item["prod_name"] = {"bad": 1}
+                item["detail_desc"] = 123
+            return httpx.Response(200, json=data)
+        return resp
+
+    with ui_apptest_session(_bad_meta_details_empty_cat_transport, default_timeout=25) as app_bad_det_meta:
+        assert not app_bad_det_meta.exception
+        assert not app_bad_det_meta.error
+        det_btn = next(b for b in app_bad_det_meta.button if b.key and b.key.startswith("rec_view_0_"))
+        det_btn.click().run()
+        assert not app_bad_det_meta.exception
+        assert not app_bad_det_meta.error
+        assert "Detalle de la prenda:" in visible_text(app_bad_det_meta)
+
+    def _bad_meta_demo_profiles_transport(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/demo-profiles"):
+            return httpx.Response(
+                200,
+                json={
+                    "release_id": v2_id,
+                    "items": [
+                        {
+                            "customer_id": "u_bad_meta",
+                            "label": "Perfil con metadatos corruptos",
+                            "description": "Perfil de prueba resiliente.",
+                            "examples": [
+                                {"product_type_name": ["Dress"], "colour_group_name": "Black"},
+                                {"product_type_name": 123, "colour_group_name": {"bad": 1}},
+                            ],
+                        }
+                    ],
+                },
+            )
+        return adapter.handle(request)
+
+    with ui_apptest_session(_bad_meta_demo_profiles_transport, default_timeout=25) as app_bad_prof_meta:
+        assert not app_bad_prof_meta.exception
+        sel = next(s for s in app_bad_prof_meta.selectbox if s.key == "profile")
+        assert len(sel.options) == 2
+        sel.select(sel.options[1]).run()
+        assert not app_bad_prof_meta.exception
+        assert not app_bad_prof_meta.error
+        assert "Compras de referencia:" in visible_text(app_bad_prof_meta)
+
     for err_status in (409, 503):
         def _err_events(request: httpx.Request, code: int = err_status) -> httpx.Response:
             if request.method == "POST" and request.url.path == "/events":
@@ -2023,6 +2111,14 @@ def test_t5_docs_link_checker_multibacktick_and_pipeline_runner_guards(tmp_path:
     assert rep_inline_start["broken_count"] == 1
     assert rep_inline_start["broken_links"][0]["target"] == "missing.md"
 
+    # Iter-3 GAP-I3-2: closing fence with trailing non-whitespace text must NOT close an open fenced block
+    (doc_root / "README.md").write_text(
+        "```markdown\n```inline``` text\n[example](not_a_real_file.md)\n```\n",
+        encoding="utf-8",
+    )
+    rep_fence_trailing = check_docs_links.scan_docs(doc_root)
+    assert rep_fence_trailing["broken_count"] == 0
+
     # BUG-12: pipeline runner rejects \x00 explicitly and guards output_dir under /artifacts when activate=True
     cfg_nul = tmp_path / "cfg_nul.json"
     cfg_nul.write_text(
@@ -2048,3 +2144,202 @@ def test_t5_docs_link_checker_multibacktick_and_pipeline_runner_guards(tmp_path:
     )
     with pytest.raises(ValueError, match="/artifacts"):
         runner.build_configuration(cfg_bad_out, roots=(Path("/data"), Path("/artifacts")))
+
+
+@pytest.mark.tier5
+def test_t5_discovery_empty_product_codes_and_weighted_live_click(
+    fake_registry: FakeEventRegistry,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    v2_pkg = importlib.import_module("hm_recommender.v2.package")
+    v2_ret = importlib.import_module("hm_recommender.v2.retrieval")
+    v2_rank = importlib.import_module("hm_recommender.v2.ranker")
+    v2_feat = importlib.import_module("hm_recommender.v2.features")
+    rec_v2 = importlib.import_module("hm_recommender.api.recommend_v2")
+
+    # 4 None product_code + 4 '' product_code + 4 duplicate non-empty product_codes ('pc_A' x2, 'pc_B' x2)
+    pcodes: list[str | None] = [None] * 4 + [""] * 4 + ["pc_A", "pc_A", "pc_B", "pc_B"]
+    articles_df = pl.DataFrame([
+        {
+            "article_id": f"{i:010d}",
+            "product_code": pcodes[i],
+            "prod_name": f"Piece {i}",
+            "product_type_name": "T-shirt" if i % 2 == 0 else "Trousers",
+            "product_group_name": "Garment Upper body" if i % 2 == 0 else "Garment Lower body",
+            "colour_group_name": "Black" if i % 2 == 0 else "White",
+            "graphical_appearance_name": "Solid",
+            "index_group_name": "Ladieswear" if i < 8 else "Menswear",
+            "department_no": "101",
+            "garment_group_name": "Jersey Fancy",
+            "detail_desc": f"Minimal garment {i}",
+        }
+        for i in range(12)
+    ])
+    customers_df = pl.DataFrame({
+        "customer_id": ["u0", "u1", "u_hist"],
+        "age": ["25", "35", "30"],
+        "club_member_status": ["ACTIVE"] * 3,
+        "fashion_news_frequency": ["Regularly", "NONE", "NONE"],
+        "FN": ["1.0", None, None],
+        "Active": ["1.0", "1.0", "1.0"],
+    })
+    tx_rows: list[tuple[str, str, str, float, int]] = []
+    base = date(2020, 7, 25)
+    for w in range(7):
+        d = (base + timedelta(days=7 * w)).isoformat()
+        tx_rows.append((d, "u0", "0000000008", 0.04, 2))
+        tx_rows.append((d, "u1", "0000000010", 0.04, 1))
+    tx_rows.append(("2020-09-12", "u_hist", "0000000000", 0.04, 2))
+    tx_rows.append(("2020-09-12", "u_hist", "0000000008", 0.04, 2))
+    for i in range(12):
+        tx_rows.append(("2020-09-14", "u0", f"{i:010d}", 0.04, 2))
+
+    tx_df = pl.DataFrame(
+        tx_rows,
+        schema=["t_dat", "customer_id", "article_id", "price", "sales_channel_id"],
+        orient="row",
+    ).with_columns(
+        pl.col("t_dat").str.to_date(),
+        pl.col("price").cast(pl.Float64),
+        pl.col("sales_channel_id").cast(pl.Int8),
+    )
+
+    ds_root = tmp_path / "ds_empty_pc"
+    ds_root.mkdir(parents=True, exist_ok=True)
+    partitions = [
+        write_partition(tx_df.to_arrow(), ds_root, "transactions/part.parquet"),
+        write_partition(articles_df.to_arrow(), ds_root, "articles/part.parquet"),
+        write_partition(customers_df.to_arrow(), ds_root, "customers/part.parquet"),
+    ]
+    ds_manifest = DatasetManifest(
+        dataset_id="t5-empty-pcode",
+        source_sha256="e" * 64,
+        counts={"transactions": tx_df.height, "articles": articles_df.height, "customers": customers_df.height},
+        min_date=date(2020, 7, 25),
+        max_date=date(2020, 9, 14),
+        partitions=partitions,
+    )
+    atomic_json(ds_root / "manifest.json", ds_manifest.model_dump(mode="json"))
+    ds = DatasetManifest.model_validate_json((ds_root / "manifest.json").read_text())
+    ds._root = ds_root.resolve()
+
+    cutoff = date(2020, 9, 15)
+    r_cfg = v2_ret.RetrievalConfig(
+        history_limit=8,
+        variant_limit=6,
+        cooc_limit=6,
+        latent_dim=2,
+        latent_limit=6,
+        content_limit=6,
+        segment_pop_limit=8,
+        global_pop_limit=12,
+    )
+    rk_cfg = v2_rank.RankerConfig(
+        weeks=4,
+        val_weeks=1,
+        negatives_per_group=6,
+        hard_negatives_per_group=0,
+        num_boost_round=4,
+        early_stopping_rounds=2,
+        num_leaves=4,
+        min_data_in_leaf=1,
+        num_threads=1,
+    )
+    trained = v2_rank.train_sliding_ranker(
+        ds, cutoff=cutoff, config=rk_cfg, retrieval_config=r_cfg, work_dir=tmp_path / "wk_epc"
+    )
+    manifest = v2_pkg.build_v2_release(
+        ds,
+        cutoff,
+        tmp_path / "rel_epc_root",
+        commit="a" * 40,
+        retrieval_config=r_cfg,
+        ranker_config=rk_cfg,
+        trained_ranker=trained,
+    )
+    rel_dir = Path(manifest._root)
+
+    empty_aids = {f"{i:010d}" for i in range(8)}
+    pc_a_aids = {"0000000008", "0000000009"}
+    pc_b_aids = {"0000000010", "0000000011"}
+
+    # 1. HTTP /recommend mode='discovery' must preserve ALL empty/null product_code articles
+    #    (killing M1_empty_pcode_collapsed: recommend_v2.py `if pcode:` -> `if True:`)
+    client, _, _ = _prepare_and_activate(fake_registry, rel_dir, tmp_path, tag="rel_epc")
+    with client:
+        cold_resp = client.post(
+            "/recommend",
+            json={
+                "customer_id": "cold_epc",
+                "k": 10,
+                "mode": "discovery",
+                "preferences": {"index_group_name": "Ladieswear"},
+            },
+        )
+        assert cold_resp.status_code == 200, cold_resp.text
+        cold_items = cold_resp.json()["items"]
+        cold_ids = [it["article_id"] for it in cold_items]
+        assert len(cold_ids) == 10
+        assert empty_aids.issubset(cold_ids)
+        assert len(pc_a_aids & set(cold_ids)) == 1
+        assert len(pc_b_aids & set(cold_ids)) == 1
+        # All 8 Ladieswear empty-pcode articles must keep popular_for_segment in primary selection
+        # (kills M1_empty_pcode_collapsed even with fallback top-up active)
+        assert all(
+            it["reason"] == "popular_for_segment"
+            for it in cold_items
+            if it["article_id"] in empty_aids
+        )
+
+        hist_resp = client.post("/recommend", json={"customer_id": "u_hist", "k": 9, "mode": "discovery"})
+        assert hist_resp.status_code == 200, hist_resp.text
+        hist_ids = [it["article_id"] for it in hist_resp.json()["items"]]
+        assert len(hist_ids) == 9
+        assert {"0000000000", "0000000008"}.isdisjoint(hist_ids)
+        assert (empty_aids - {"0000000000"}).issubset(hist_ids)
+        assert len(pc_a_aids & set(hist_ids)) == 1
+        assert len(pc_b_aids & set(hist_ids)) == 1
+
+    # 2. Weighted live click (weight=5.0 vs weight=1.0) ranking and Stage-2 pair_decay_score verification
+    state = rec_v2.load_state(rel_dir)
+    aid_click = "0000000005"
+    aid_purch = "0000000009"
+    pds_idx = v2_feat.V2_FEATURE_NAMES.index("pair_decay_score")
+    captured_pds: list[float] = []
+    orig_transform = state._feat_ctx.transform_online
+
+    def _spy_transform(candidates_df, **kwargs):
+        X, is_cold = orig_transform(candidates_df, **kwargs)
+        aids = candidates_df["article_id"].to_list()
+        if aid_click in aids:
+            captured_pds.append(float(X[aids.index(aid_click), pds_idx]))
+        return X, is_cold
+
+    monkeypatch.setattr(state._feat_ctx, "transform_online", _spy_transform)
+
+    res_w1 = state.recommend_stream(
+        RecommendationRequest(customer_id="cold_w", k=10, mode="balanced"),
+        cutoff=cutoff,
+        live_events=[
+            {"article_id": aid_click, "kind": "click", "weight": 1.0},
+            {"article_id": aid_purch, "kind": "purchase", "weight": 1.0},
+        ],
+    )
+    ids_w1 = [it.article_id for it in res_w1.items]
+    assert ids_w1.index(aid_purch) < ids_w1.index(aid_click)
+
+    res_w5 = state.recommend_stream(
+        RecommendationRequest(customer_id="cold_w", k=10, mode="balanced"),
+        cutoff=cutoff,
+        live_events=[
+            {"article_id": aid_click, "kind": "click", "weight": 5.0},
+            {"article_id": aid_purch, "kind": "purchase", "weight": 1.0},
+        ],
+    )
+    ids_w5 = [it.article_id for it in res_w5.items]
+    assert ids_w5.index(aid_click) < ids_w5.index(aid_purch)
+
+    assert len(captured_pds) == 2
+    assert captured_pds[0] == pytest.approx(0.55, rel=1e-5)
+    assert captured_pds[1] == pytest.approx(2.75, rel=1e-5)

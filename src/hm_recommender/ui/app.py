@@ -569,7 +569,12 @@ def main() -> None:
                     with d_left:
                         render_photo(client, detail_aid, label(detail_info.get('product_type_name')), release)
                     with d_right:
-                        title_txt = detail_info.get('prod_name') or label(detail_info.get('product_type_name'))
+                        raw_title = detail_info.get('prod_name')
+                        title_txt = (
+                            raw_title
+                            if isinstance(raw_title, str) and raw_title
+                            else label(detail_info.get('product_type_name'))
+                        )
                         st.markdown(f'### Detalle de la prenda: {title_txt}')
                         st.caption(f'ART. {detail_aid}')
                         st.write(
@@ -580,9 +585,13 @@ def main() -> None:
                         st.write(
                             f"**Estampado:** {label(detail_info.get('graphical_appearance_name'), 'Sin especificar')}"
                         )
-                        st.write(
-                            f"**Descripción:** {detail_info.get('detail_desc') or 'Prenda seleccionada del catálogo.'}"
+                        raw_desc = detail_info.get('detail_desc')
+                        desc_txt = (
+                            raw_desc
+                            if isinstance(raw_desc, str) and raw_desc
+                            else 'Prenda seleccionada del catálogo.'
                         )
+                        st.write(f'**Descripción:** {desc_txt}')
                         if st.button('Cerrar detalle', key='close_detail'):
                             st.session_state['detail_article_id'] = None
                             st.rerun()
@@ -604,7 +613,7 @@ def main() -> None:
                     item_name = label(info.get('product_type_name'))
                     render_photo(client, article, item_name, release)
                     st.markdown(f'**{idx + 1}. {item_name}**')
-                    if info.get('colour_group_name'):
+                    if isinstance(info.get('colour_group_name'), str) and info['colour_group_name']:
                         st.caption(label(info['colour_group_name']))
                     st.caption(f'ART. {article}')
                     reason_key = item.get('reason')
@@ -730,9 +739,9 @@ def main() -> None:
                     render_photo(client, article, cat_name, release)
                     st.markdown(f'**{cat_name}**')
                     caption_parts = []
-                    if item.get('colour_group_name'):
+                    if isinstance(item.get('colour_group_name'), str) and item['colour_group_name']:
                         caption_parts.append(label(item['colour_group_name']))
-                    if item.get('index_group_name'):
+                    if isinstance(item.get('index_group_name'), str) and item['index_group_name']:
                         caption_parts.append(section_label(item['index_group_name']))
                     if caption_parts:
                         st.caption(' · '.join(caption_parts))

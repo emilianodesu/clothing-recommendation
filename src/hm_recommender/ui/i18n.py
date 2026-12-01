@@ -129,13 +129,13 @@ INDEX_GROUPS = {
 
 def label(value: str | None, default: str = 'Prenda') -> str:
     """Return the localized label for an article type or colour, falling back to default."""
-    if not value:
+    if not isinstance(value, str) or not value:
         return default
     return NAMES.get(value, value)
 
 
 def section_label(value: str | None, default: str = 'Todas') -> str:
     """Return the localized label for a catalog section (`index_group_name`)."""
-    if not value:
+    if not isinstance(value, str) or not value:
         return default
     return INDEX_GROUPS.get(value, value)
