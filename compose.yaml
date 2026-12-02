@@ -119,7 +119,7 @@ services:
       HMREC_SERVING_DIR: /serving
       HMREC_INPUT_ROOT: /artifacts
       HMREC_IMAGE_ARCHIVE: /data/kaggle_hm/h-and-m-personalized-fashion-recommendations.zip
-      HMREC_IMAGE_CACHE_BYTES: ${HMREC_IMAGE_CACHE_BYTES:-67108864}
+      HMREC_IMAGE_CACHE_BYTES: ${HMREC_IMAGE_CACHE_BYTES:-268435456}
       OMP_NUM_THREADS: "2"
       MKL_NUM_THREADS: "2"
       POLARS_MAX_THREADS: "2"
@@ -169,11 +169,12 @@ services:
     image: hmrec-app:0.1.0
     profiles: [serve, demo]
     user: ${HMREC_UID:?Run bootstrap first}:${HMREC_GID:?Run bootstrap first}
-    command: [streamlit, run, /opt/hmrec/src/hm_recommender/ui/app.py, --server.address=0.0.0.0, --server.port=8501, --server.headless=true, --browser.gatherUsageStats=false, --server.enableCORS=false, --server.enableXsrfProtection=false]
+    command: [python, -m, hm_recommender.ui.web_server]
     environment:
       PYTHONDONTWRITEBYTECODE: "1"
-      STREAMLIT_SERVER_ENABLE_CORS: "false"
-      STREAMLIT_SERVER_ENABLE_XSRF_PROTECTION: "false"
+      HMREC_WEB_DIST: /opt/hmrec/web_dist
+      HMREC_UI_HOST: 0.0.0.0
+      HMREC_UI_PORT: "8501"
       HMREC_API_URL: http://api:8000
       HM_APP_PASSWORD: ${HM_APP_PASSWORD:?Run bootstrap first}
     ports:

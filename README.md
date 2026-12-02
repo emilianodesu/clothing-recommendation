@@ -1,23 +1,25 @@
 # H&M Fashion Recommender Platform
 > Plataforma de recomendación híbrida de moda `v2` en tiempo real (retrieval multi-generador + ranking LightGBM LambdaRank) sobre datos masivos de compras (`31.78M` transacciones), arquitectura contenerizada de microservicios y operación reproducible en Docker.
 
-[![Producción](https://img.shields.io/badge/Producción-En_Línea-success?style=flat-square)](https://hm.alanmagno.com/)
+[![Producción](https://img.shields.io/badge/Producción-hm.alanmagno.com-success?style=flat-square)](https://hm.alanmagno.com/)
+[![Demo Estática](https://img.shields.io/badge/GitHub_Pages-Demo_Interactiva-141413?style=flat-square)](https://emilianodesu.github.io/clothing-recommendation/)
 [![Python 3.12](https://img.shields.io/badge/Python-3.12-blue?style=flat-square)](https://www.python.org/)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.136-009688?style=flat-square)](https://fastapi.tiangolo.com/)
-[![Streamlit](https://img.shields.io/badge/Streamlit-1.66-FF4B4B?style=flat-square)](https://streamlit.io/)
+[![React 19 + Vite](https://img.shields.io/badge/React_19-Vite_6-61DAFB?style=flat-square)](https://react.dev/)
 [![PostgreSQL](https://img.shields.io/badge/PostgreSQL-17.11-336791?style=flat-square)](https://www.postgresql.org/)
 [![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?style=flat-square)](https://www.docker.com/)
 
 ---
 
-## 🌐 Demostración en Producción
+## 🌐 Demostración en Producción y Vista Interactiva
 
-El sistema se encuentra desplegado y accesible públicamente con portal de sesión en:  
-👉 **[https://hm.alanmagno.com/](https://hm.alanmagno.com/)**
+* **Plataforma completa en tiempo real (con portal de sesión):** 👉 **[https://hm.alanmagno.com/](https://hm.alanmagno.com/)**
+* **Edición estática abierta en GitHub Pages:** 👉 **[https://emilianodesu.github.io/clothing-recommendation/](https://emilianodesu.github.io/clothing-recommendation/)**
 
 ### Aspectos Destacados:
-* **Motor Híbrido de 2 Etapas (`v2` + compatibilidad `h-*`):** Etapa 1 multi-generador (`history_decay`, `product_code_variants`, `cooccurrence`, `latent_and_content` con SVD `fold_in_user` + TF-IDF, `segment_popularity`) y Etapa 2 con LightGBM LambdaRank (~50 features temporales estrictamente `< cutoff`) más retrocompatibilidad total con paquetes `h-*`.
-* **Experiencia Real de Comprador en Tiempo Real:** Onboarding rápido para cold-start (`age_bin`, `index_group_name`), acciones por prenda (`Ver detalle` -> `view`, `♡ Favorito` -> `click`, `Comprar` -> `purchase`) que actualizan recomendaciones en vivo, modos `Equilibrado` vs `Solo descubrimiento`, insignias explicables y catálogo buscable/filtrable.
+* **Interfaz Editorial ATELIER (`React 19 + Vite + Framer Motion`):** Portada editorial, estudio personalizado en vivo, selector visual de 9 perfiles reales con fotografías de su armario, *drawer* de detalle por prenda, **Mapa Galaxia SVD interactivo** de las `104,547` prendas con arcos de recomendación en tiempo real y explorador de interpretabilidad del modelo `v2`.
+* **Motor Híbrido de 2 Etapas (`v2` + compatibilidad `h-*`):** Etapa 1 multi-generador (`history_decay`, `product_code_variants`, `cooccurrence`, `latent_and_content` con SVD `fold_in_user` + TF-IDF, `segment_popularity`) y Etapa 2 con LightGBM LambdaRank (`61` features temporales estrictamente `< cutoff`) más retrocompatibilidad total con paquetes `h-*`.
+* **Experiencia Real de Comprador en Tiempo Real:** Onboarding rápido para cold-start (`age_bin`, `index_group_name`), acciones por prenda (`Detalle` -> `view`, `♡ Favorito` -> `click`, `Comprar` -> `purchase`) que actualizan recomendaciones en vivo, modos `Equilibrado` vs `Solo descubrimiento`, insignias explicables y catálogo buscable/filtrable.
 * **Perfiles Descriptivos Reales:** Modelos de compradores obtenidos de historiales reales del dataset oficial de H&M Kaggle (gamas cromáticas, prendas estampadas y patrones de recompra).
 * **Seguridad Perimetral y Portal de Sesión:** Caddy Gateway con TLS automático, rutas `/login` y `/logout`, `forward_auth` contra `api:8000` (`/auth/verify`), cookie `hmrec_session` firmada con HMAC-SHA256 (separación de dominio), contraseñas con `hashlib.scrypt` salado y rate limiting acotado en memoria.
 
@@ -37,9 +39,9 @@ flowchart TD
             Caddy["Caddy 2.11\n• Terminación TLS/HTTPS (80 -> 443)\n• @auth_routes (/login, /logout) -> api:8000\n• forward_auth api:8000 (/auth/verify, hmrec_session)\n• Reverse Proxy autenticado -> ui:8501"]
         end
 
-        subgraph Presentation_Container ["Frontend (Docker: hmrec-app)"]
-            UI["Streamlit UI (Port 8501)\n• Onboarding Cold-Start\n• Acciones en Vivo (view / click / purchase)\n• Modo Equilibrado vs Descubrimiento\n• Catálogo Buscable y Filtrable"]
-            UICache["ImageCache O(1) & Caché en /tmp\n(ZipFile.getinfo + @st.cache_data)"]
+        subgraph Presentation_Container ["Frontend ATELIER (Docker: hmrec-app)"]
+            UI["React 19 + Vite + Proxy ASGI (Port 8501)\n• Portada Editorial & Estudio en Vivo\n• Mapa Galaxia SVD (104.5K prendas)\n• Perfiles con Armario Fotográfico\n• Explorador de Métricas y Features v2"]
+            UICache["ImageCache O(1) Persistente\n(ZipFile handle + Caché 256 MiB en /tmp)"]
         end
 
         subgraph Backend_Container ["API Serving (Docker: hmrec-app)"]

@@ -50,10 +50,13 @@ def article_traits(base, archive=None):
     try:
         if archive is None: return traits
         with zipfile.ZipFile(archive) as z:
-            entries = [info for info in z.infolist() if info.filename == 'articles.csv']
-            if len(entries) != 1 or entries[0].file_size > 64*1024**2 or entries[0].flag_bits & 1:
+            try:
+                entry = z.getinfo('articles.csv')
+            except KeyError:
                 return traits
-            with z.open(entries[0]) as raw:
+            if entry.is_dir() or entry.file_size > 64*1024**2 or entry.flag_bits & 1:
+                return traits
+            with z.open(entry) as raw:
                 reader = csv.DictReader(io.TextIOWrapper(raw, encoding='utf-8-sig'))
                 fields = {'article_id', 'index_group_name', 'graphical_appearance_name'}
                 if not fields.issubset(reader.fieldnames or []): return traits
@@ -159,6 +162,25 @@ class DemoProfiles:
                     WHERE stream_id=%s AND cardinality(history)>=4
                     ORDER BY customer_id LIMIT %s''', (stream_id, SAMPLE_LIMIT))
                 items = select_profiles(cursor, self.traits, base.customers)
+            if (
+                not items
+                and hasattr(base, '_feat_ctx')
+                and hasattr(base, '_user_base_history')
+                and hasattr(base, '_article_ids')
+            ):
+                user_to_idx = getattr(base._feat_ctx, '_user_to_idx', {})
+                article_ids = base._article_ids
+
+                def _v2_rows():
+                    for cid in sorted(user_to_idx)[:SAMPLE_LIMIT]:
+                        nodes, decays = base._user_base_history(user_to_idx[cid])
+                        if nodes.size < 4:
+                            continue
+                        order = sorted(range(int(nodes.size)), key=lambda i: (-float(decays[i]), int(nodes[i])))
+                        hist = [article_ids[int(nodes[i])] for i in order[:HISTORY_LIMIT]]
+                        yield cid, hist
+
+                items = select_profiles(_v2_rows(), self.traits, base.customers)
             result = dict(release_id=base.release_id, stream_id=stream_id, revision=row[1],
                           data_as_of=row[2].isoformat(), mode=row[3], items=items)
             self.cache[key] = result

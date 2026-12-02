@@ -17,6 +17,7 @@ from hm_recommender.events.store import EventStore, Conflict
 from hm_recommender.events.aggregate import stream_identity, aggregate_events, metadata
 from hm_recommender.ui.images import ImageCache
 from hm_recommender.api.demo_profiles import DemoProfiles
+from hm_recommender.api.showcase import install_showcase
 
 
 class RefreshInput(BaseModel):
@@ -133,7 +134,9 @@ def install_events(app, registry, admin):
     def image(article_id: str):
         try:
             if article_id not in registry.snapshot().catalog: raise HTTPException(404,'Unknown article')
-            body,mime=images.read(article_id);return Response(body,media_type=mime)
+            body,mime=images.read(article_id)
+            hdrs={'Cache-Control':'public, max-age=86400'} if mime=='image/jpeg' else {'Cache-Control':'public, max-age=300'}
+            return Response(body,media_type=mime,headers=hdrs)
         except HTTPException: raise
         except Exception: raise HTTPException(503,'Image unavailable') from None
 
@@ -223,3 +226,5 @@ def install_events(app, registry, admin):
             raise HTTPException(404, 'Stream unavailable') from None
         except Exception:
             raise HTTPException(503, 'Operational profiles unavailable') from None
+
+    install_showcase(app, registry, store)

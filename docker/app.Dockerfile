@@ -9,6 +9,7 @@ COPY pyproject.toml uv.lock ./
 RUN --mount=type=cache,target=/root/.cache/uv --mount=type=secret,id=build_ca,required=true \
     SSL_CERT_FILE=/run/secrets/build_ca uv sync --locked --extra ui --group build --no-dev --no-install-project
 COPY src ./src
+COPY web/dist ./web_dist
 COPY configs ./configs
 COPY migrations ./migrations
 RUN --mount=type=cache,target=/root/.cache/uv --mount=type=secret,id=build_ca,required=true \

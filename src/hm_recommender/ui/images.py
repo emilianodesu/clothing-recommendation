@@ -1,4 +1,4 @@
-"""Read requested archive members with a bounded local JPEG cache."""
+"""Read requested archive members with a bounded local JPEG cache and persistent ZIP index."""
 
 import hashlib
 import os
@@ -34,6 +34,23 @@ class ImageCache:
         self.directory.mkdir(parents=True, exist_ok=True)
         self.max_bytes = max_bytes
         self.lock = threading.Lock()
+        self._zf: zipfile.ZipFile | None = None
+        self._zf_sig: tuple[Path, int, int] | None = None
+
+    def _close_zf(self) -> None:
+        zf = self._zf
+        self._zf = None
+        self._zf_sig = None
+        if zf is not None:
+            try:
+                zf.close()
+            except Exception:
+                pass
+
+    def close(self) -> None:
+        """Close any cached ZipFile file descriptor."""
+        with self.lock:
+            self._close_zf()
 
     def read(self, article_id: str) -> tuple[bytes, str]:
         """Read an article image from cache or archive, returning bytes and content-type."""
@@ -48,8 +65,10 @@ class ImageCache:
         with self.lock:
             try:
                 stat = self.archive.stat()
+                resolved = self.archive.resolve()
+                sig = (resolved, stat.st_size, stat.st_mtime_ns)
                 key = hashlib.sha256(
-                    f'{self.archive.resolve()}:{stat.st_size}:{stat.st_mtime_ns}:{article_id}'.encode()
+                    f'{resolved}:{stat.st_size}:{stat.st_mtime_ns}:{article_id}'.encode()
                 ).hexdigest()
                 target = self.directory / (key + '.jpg')
 
@@ -66,19 +85,31 @@ class ImageCache:
                     except FileNotFoundError:
                         pass
 
+                if self._zf is None or self._zf_sig != sig:
+                    self._close_zf()
+                    self._zf = zipfile.ZipFile(self.archive)
+                    self._zf_sig = sig
+
                 member = f'images/{article_id[:3]}/{article_id}.jpg'
-                with zipfile.ZipFile(self.archive) as z:
-                    entry = z.getinfo(member)
-                    if entry.is_dir():
-                        return PLACEHOLDER, 'image/svg+xml'
-                    if (entry.external_attr >> 16) & 0o170000 == 0o120000:
-                        raise ValueError('Zip symlink member')
-                    max_member_bytes = min(self.max_bytes, 10 * 1024**2)
-                    if entry.file_size > max_member_bytes or entry.flag_bits & 1:
-                        raise ValueError('Invalid image member')
-                    data = z.read(entry)
-                    if len(data) > max_member_bytes:
-                        raise ValueError('Decompressed member exceeds max_bytes')
+                try:
+                    entry = self._zf.getinfo(member)
+                except KeyError:
+                    return PLACEHOLDER, 'image/svg+xml'
+
+                if entry.is_dir():
+                    return PLACEHOLDER, 'image/svg+xml'
+                if (entry.external_attr >> 16) & 0o170000 == 0o120000:
+                    raise ValueError('Zip symlink member')
+                max_member_bytes = min(self.max_bytes, 10 * 1024**2)
+                if entry.file_size > max_member_bytes or entry.flag_bits & 1:
+                    raise ValueError('Invalid image member')
+                try:
+                    data = self._zf.read(entry)
+                except (OSError, zipfile.BadZipFile, zlib.error, EOFError):
+                    self._close_zf()
+                    raise
+                if len(data) > max_member_bytes:
+                    raise ValueError('Decompressed member exceeds max_bytes')
 
                 if not data.startswith(b'\xff\xd8') or not data.endswith(b'\xff\xd9'):
                     raise ValueError('Not a JPEG')

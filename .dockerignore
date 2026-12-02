@@ -22,3 +22,6 @@
 
 !dags/
 !dags/**
+!web/
+!web/dist/
+!web/dist/**
