@@ -1,4 +1,4 @@
-import { Maximize2, Minus, Plus } from 'lucide-react';
+import { Crosshair, Maximize2, Minus, Plus } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { api, type ArticleMeta, type GalaxyData, imageUrl } from '../api';
@@ -16,6 +16,9 @@ interface HoverState {
   articleId: string;
   sx: number;
   sy: number;
+  highlightKind?: 'rec' | 'history';
+  recRank?: number;
+  recReason?: string;
 }
 
 export function Mapa() {
@@ -128,13 +131,13 @@ export function Mapa() {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     octx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-    // Background canvas clear (radial nebula gradient via CSS + optional canvas gradient)
-    ctx.fillStyle = '#0B0C0E';
+    // Background canvas clear (warm obsidian editorial canvas with subtle bronze radial glow)
+    ctx.fillStyle = '#0F0D0C';
     ctx.fillRect(0, 0, w, h);
     if (typeof ctx.createRadialGradient === 'function') {
       const grad = ctx.createRadialGradient(w * 0.5, h * 0.5, 20, w * 0.5, h * 0.5, Math.max(w, h) * 0.62);
-      grad.addColorStop(0, 'rgba(32, 38, 54, 0.42)');
-      grad.addColorStop(1, 'rgba(11, 12, 14, 0)');
+      grad.addColorStop(0, 'rgba(92, 62, 46, 0.28)');
+      grad.addColorStop(1, 'rgba(15, 13, 12, 0)');
       ctx.fillStyle = grad;
       ctx.fillRect(0, 0, w, h);
     }
@@ -272,30 +275,30 @@ export function Mapa() {
         }
       }
 
-      // Draw history anchor nodes (warm gold)
+      // Draw history anchor nodes (warm champagne gold)
       for (const hp of histPts) {
         octx.beginPath();
-        octx.arc(hp.x, hp.y, 5.5, 0, Math.PI * 2);
-        octx.fillStyle = '#E6B88A';
+        octx.arc(hp.x, hp.y, 6, 0, Math.PI * 2);
+        octx.fillStyle = '#F5C97B';
         octx.fill();
         octx.lineWidth = 2;
-        octx.strokeStyle = '#0B0C0E';
+        octx.strokeStyle = '#0F0D0C';
         octx.stroke();
       }
 
       // Draw recommended nodes with rank halo
       for (const rp of recPts) {
         octx.beginPath();
-        octx.arc(rp.x, rp.y, 10, 0, Math.PI * 2);
-        octx.fillStyle = `${rp.color}28`;
+        octx.arc(rp.x, rp.y, 11, 0, Math.PI * 2);
+        octx.fillStyle = `${rp.color}30`;
         octx.fill();
 
         octx.beginPath();
-        octx.arc(rp.x, rp.y, 5.5, 0, Math.PI * 2);
+        octx.arc(rp.x, rp.y, 6, 0, Math.PI * 2);
         octx.fillStyle = rp.color;
         octx.fill();
         octx.lineWidth = 1.8;
-        octx.strokeStyle = '#0B0C0E';
+        octx.strokeStyle = '#0F0D0C';
         octx.stroke();
       }
     }
@@ -334,6 +337,54 @@ export function Mapa() {
     const h = rect.height;
     const halfSpan = Math.min(w, h) * 0.44 * cam.scale;
 
+    // 1. Priority magnetic hit-testing on highlighted nodes (recommendations & history anchors)
+    if (showArcs) {
+      let bestPriority: HoverState | null = null;
+      let bestPriorityD2 = 22 * 22; // generous 22px snap radius even when zoomed out
+
+      for (let rIdx = 0; rIdx < recommendations.length; rIdx++) {
+        const rec = recommendations[rIdx];
+        const idx = galaxy.aidIndex.get(rec.article_id);
+        if (idx === undefined) continue;
+        const sx = w * 0.5 + (galaxy.pos[idx * 2] - cam.cx) * halfSpan;
+        const sy = h * 0.5 - (galaxy.pos[idx * 2 + 1] - cam.cy) * halfSpan;
+        const d2 = (sx - mx) * (sx - mx) + (sy - my) * (sy - my);
+        if (d2 < bestPriorityD2) {
+          bestPriorityD2 = d2;
+          bestPriority = {
+            idx,
+            articleId: rec.article_id,
+            sx: clientX,
+            sy: clientY,
+            highlightKind: 'rec',
+            recRank: rIdx + 1,
+            recReason: rec.reason,
+          };
+        }
+      }
+
+      for (const aid of historyIds) {
+        const idx = galaxy.aidIndex.get(aid);
+        if (idx === undefined) continue;
+        const sx = w * 0.5 + (galaxy.pos[idx * 2] - cam.cx) * halfSpan;
+        const sy = h * 0.5 - (galaxy.pos[idx * 2 + 1] - cam.cy) * halfSpan;
+        const d2 = (sx - mx) * (sx - mx) + (sy - my) * (sy - my);
+        if (d2 < bestPriorityD2) {
+          bestPriorityD2 = d2;
+          bestPriority = {
+            idx,
+            articleId: aid,
+            sx: clientX,
+            sy: clientY,
+            highlightKind: 'history',
+          };
+        }
+      }
+
+      if (bestPriority) return bestPriority;
+    }
+
+    // 2. Fallback to background catalog cloud
     let bestIdx = -1;
     let bestD2 = 16 * 16; // 16px hit radius
 
@@ -356,6 +407,36 @@ export function Mapa() {
       sx: clientX,
       sy: clientY,
     };
+  };
+
+  const focusActiveTrajectory = () => {
+    if (!galaxy) return;
+    const pts: Array<[number, number]> = [];
+    for (const aid of historyIds) {
+      const idx = galaxy.aidIndex.get(aid);
+      if (idx !== undefined) pts.push([galaxy.pos[idx * 2], galaxy.pos[idx * 2 + 1]]);
+    }
+    for (const rec of recommendations) {
+      const idx = galaxy.aidIndex.get(rec.article_id);
+      if (idx !== undefined) pts.push([galaxy.pos[idx * 2], galaxy.pos[idx * 2 + 1]]);
+    }
+    if (!pts.length) {
+      setCam({ cx: 0, cy: 0, scale: 1 });
+      return;
+    }
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minY = Infinity;
+    let maxY = -Infinity;
+    for (const [x, y] of pts) {
+      if (x < minX) minX = x;
+      if (x > maxX) maxX = x;
+      if (y < minY) minY = y;
+      if (y > maxY) maxY = y;
+    }
+    const span = Math.max(maxX - minX, maxY - minY, 0.14);
+    const targetScale = Math.max(1.4, Math.min(8.5, 1.35 / span));
+    setCam({ cx: (minX + maxX) / 2, cy: (minY + maxY) / 2, scale: targetScale });
   };
 
   const toggleSection = (code: number) => {
@@ -471,16 +552,18 @@ export function Mapa() {
 
       {/* Top-Left Editorial Header HUD */}
       <div className="galaxy-hud-top">
-        <p className="eyebrow" style={{ color: '#E6B88A', marginBottom: 6 }}>
-          Espacio Latente SVD · 64 Dimensiones
+        <p className="eyebrow" style={{ color: '#F5C97B', marginBottom: 6 }}>
+          Atlas de Estilo · Proyección SVD 64D
         </p>
         <h1 style={{ fontSize: '1.45rem', fontWeight: 630, letterSpacing: '-0.02em', lineHeight: 1.15 }}>
-          {galaxy ? formatInt(galaxy.total_catalog || galaxy.count) : '104,547'} prendas{' '}
-          <span style={{ color: 'rgba(245,244,240,0.6)' }}>agrupadas por similitud.</span>
+          Mapa de afinidad del catálogo{' '}
+          <span style={{ color: 'rgba(245,244,240,0.6)', fontWeight: 400 }}>
+            ({galaxy ? formatInt(galaxy.total_catalog || galaxy.count) : '104,547'} referencias)
+          </span>
         </h1>
-        <p style={{ marginTop: 8, fontSize: '0.82rem', color: 'rgba(245,244,240,0.72)', lineHeight: 1.5 }}>
-          Dos prendas aparecen cerca cuando los mismos clientes suelen comprarlas juntas. Pasa el cursor o haz clic
-          en cualquier punto para ver la prenda.
+        <p style={{ marginTop: 8, fontSize: '0.82rem', color: 'rgba(245,244,240,0.74)', lineHeight: 1.5 }}>
+          La cercanía nace de compras reales ponderadas con BM25 + SVD: los vecindarios reflejan afinidad de estilo
+          sin etiquetas manuales. Pasa el cursor sobre cualquier nodo resaltado o haz clic para inspeccionarlo.
         </p>
         {mapError && <p style={{ marginTop: 8, color: '#FCA5A5', fontSize: '0.82rem' }}>{mapError}</p>}
       </div>
@@ -488,8 +571,8 @@ export function Mapa() {
       {/* Top-Right Trajectory Controls HUD */}
       <aside className="galaxy-hud-right">
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
-          <span style={{ fontFamily: 'var(--f-mono)', fontSize: '0.72rem', color: '#E6B88A' }}>
-            TRAYECTORIAS EN VIVO
+          <span style={{ fontFamily: 'var(--f-mono)', fontSize: '0.72rem', color: '#F5C97B' }}>
+            RUTA DE RECOMENDACIÓN
           </span>
           <label style={{ fontSize: '0.78rem', display: 'inline-flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}>
             <input
@@ -497,7 +580,7 @@ export function Mapa() {
               checked={showArcs}
               onChange={(e) => setShowArcs(e.target.checked)}
             />
-            Mostrar arcos
+            Mostrar enlaces
           </label>
         </div>
 
@@ -536,18 +619,42 @@ export function Mapa() {
           }}
         >
           <span>
-            <b style={{ color: '#E6B88A' }}>●</b> Compras previas ({historyIds.length})
+            <b style={{ color: '#F5C97B' }}>●</b> Anclas historial ({historyIds.length})
           </span>
           <span>
-            <b style={{ color: '#7FC4FF' }}>●</b> Co-ocurrencia BM25
+            <b style={{ color: '#5EC2F2' }}>●</b> Canasta conjunta (BM25)
           </span>
           <span>
-            <b style={{ color: '#A8C99F' }}>●</b> Similitud SVD
+            <b style={{ color: '#6BE0B0' }}>●</b> Vecindario SVD
           </span>
           <span>
-            <b style={{ color: '#FFD479' }}>●</b> Tendencia segmento
+            <b style={{ color: '#FFBE5C' }}>●</b> Tendencia segmento
           </span>
         </div>
+
+        <button
+          type="button"
+          onClick={focusActiveTrajectory}
+          style={{
+            marginTop: 12,
+            width: '100%',
+            display: 'inline-flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: 6,
+            padding: '7px 10px',
+            borderRadius: 8,
+            border: '1px solid rgba(245, 201, 123, 0.35)',
+            background: 'rgba(245, 201, 123, 0.1)',
+            color: '#F5C97B',
+            fontSize: '0.76rem',
+            fontWeight: 600,
+            cursor: 'pointer',
+          }}
+        >
+          <Crosshair size={13} />
+          Enfocar ruta del comprador
+        </button>
       </aside>
 
       {/* Bottom Interactive Section Filter Legend */}
@@ -647,11 +754,15 @@ export function Mapa() {
               style={{
                 fontFamily: 'var(--f-mono)',
                 fontSize: '0.67rem',
-                color: '#E6B88A',
+                color: '#F5C97B',
                 marginTop: 4,
               }}
             >
-              ART. {hover.articleId} · Clic para abrir
+              {hover.highlightKind === 'rec'
+                ? `#${hover.recRank} Recomendada · ${getReasonMeta(hover.recReason).short}`
+                : hover.highlightKind === 'history'
+                  ? '● Ancla de tu historial · Clic para abrir'
+                  : `ART. ${hover.articleId} · Clic para abrir`}
             </div>
           </div>
         </div>

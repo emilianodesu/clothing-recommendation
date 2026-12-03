@@ -206,41 +206,41 @@ export const REASON_META: Record<string, ReasonMeta> = {
     short: 'Combina con tu historial',
     explanation: 'Suele comprarse en la misma canasta junto con prendas de tu historial (BM25).',
     tone: 'cooc',
-    arcColor: '#7FC4FF',
+    arcColor: '#5EC2F2',
   },
   latent_style_match: {
     short: 'Estilo similar · SVD',
     explanation: 'Cercana a tus gustos dentro del espacio latente SVD de 64 dimensiones.',
     tone: 'latent',
-    arcColor: '#A8C99F',
+    arcColor: '#6BE0B0',
   },
   content_similar: {
     short: 'Corte y tela similar',
     explanation: 'Parecida en tipo de prenda, textura y descripción según TF-IDF.',
     tone: 'content',
-    arcColor: '#C5B3F9',
+    arcColor: '#D49BFF',
   },
   popular_for_segment: {
     short: 'Popular en tu perfil',
     explanation: 'De lo más vendido esta semana en tu sección y rango de edad.',
     tone: 'popular',
-    arcColor: '#FFD479',
+    arcColor: '#FFBE5C',
   },
   popular_7d: {
     short: 'Tendencia 7 días',
     explanation: 'Entre las prendas más vendidas del catálogo en los últimos 7 días.',
     tone: 'popular',
-    arcColor: '#FFD479',
+    arcColor: '#FFBE5C',
   },
 };
 
 export const SECTION_GALAXY_COLORS: string[] = [
-  '#E5989B', // Ladieswear - warm rose
-  '#8ECAE6', // Baby/Children - soft sky
-  '#B59BF0', // Divided - vibrant lilac
-  '#6BA3BE', // Menswear - slate steel
-  '#90BE6D', // Sport - sage lime
-  '#B8B2A6', // Other
+  '#E06D53', // Ladieswear - editorial terracotta
+  '#E8C56B', // Baby/Children - warm champagne
+  '#C968A0', // Divided - editorial magenta
+  '#4D9DE0', // Menswear - tailored cobalt
+  '#3BB28A', // Sport - technical emerald
+  '#9A968E', // Other - warm stone
 ];
 
 export function labelEs(raw?: string | null, fallback = 'Prenda'): string {
