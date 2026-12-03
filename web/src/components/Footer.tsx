@@ -10,10 +10,10 @@ export function Footer() {
             ATELIER · H&amp;M RECOMMENDER v2
           </strong>
           <p style={{ marginTop: 6, maxWidth: '64ch', lineHeight: 1.5 }}>
-            Plataforma académica de Datos Masivos sobre el catálogo histórico de H&amp;M Personalized Fashion
-            Recommendations (31.78M transacciones, 104,547 artículos). Las compras e interacciones son simuladas;
-            los perfiles son ejemplos anónimos por patrón de compra observado.
-            {IS_STATIC_DEMO && ' · Vista estática interactiva publicada en GitHub Pages.'}
+            Proyecto académico de Datos Masivos con el dataset histórico de H&amp;M (31.78M compras y 104,547
+            prendas). Las compras e interacciones son simuladas y los perfiles son ejemplos anónimos tomados del
+            historial.
+            {IS_STATIC_DEMO && ' · Versión estática publicada en GitHub Pages.'}
           </p>
         </div>
 

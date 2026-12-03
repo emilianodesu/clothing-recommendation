@@ -59,7 +59,7 @@ export function Home() {
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.45 }}
           >
-            <Sparkles size={13} /> Motor Híbrido de Dos Etapas · H&amp;M Fashion
+            <Sparkles size={13} /> Recomendador H&amp;M · Modelo en dos etapas
           </motion.span>
 
           <motion.h1
@@ -68,9 +68,9 @@ export function Home() {
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.55, delay: 0.05, ease: [0.22, 1, 0.36, 1] }}
           >
-            Encuentra la prenda que va contigo.{' '}
+            Recomendaciones de ropa{' '}
             <span className="muted-span">
-              Y entiende <em>por qué</em>.
+              donde puedes ver <em>por qué</em> sale cada prenda.
             </span>
           </motion.h1>
 
@@ -80,8 +80,8 @@ export function Home() {
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.55, delay: 0.12 }}
           >
-            Entrenado sobre 31.78 millones de compras reales y 104,547 prendas del catálogo de H&amp;M. Combina
-            cinco generadores de candidatos, vectores latentes SVD en vivo y ranking LightGBM LambdaRank.
+            Entrenado con 31.78 millones de compras reales y 104,547 artículos del catálogo de H&amp;M. Junta cinco
+            generadores de candidatos, similitud en espacio latente SVD y un ranker LightGBM LambdaRank.
           </motion.p>
 
           <motion.div
@@ -91,32 +91,32 @@ export function Home() {
             transition={{ duration: 0.5, delay: 0.18 }}
           >
             <Link to="/para-ti" className="btn btn--primary">
-              Obtener recomendaciones
+              Probar el recomendador
             </Link>
             <Link to="/perfiles" className="btn btn--secondary">
-              Probar con clientes reales ({profiles.length || 9})
+              Ver perfiles reales ({profiles.length || 9})
             </Link>
             <Link to="/mapa" className="link-arrow" style={{ marginLeft: 6 }}>
-              Explorar el Mapa SVD <ArrowRight size={15} />
+              Explorar el mapa SVD <ArrowRight size={15} />
             </Link>
           </motion.div>
 
           <div className="metrics-ribbon" style={{ width: '100%' }}>
             <div className="metric-cell">
               <div className="metric-cell__value">31.78M</div>
-              <div className="metric-cell__label">Transacciones históricas procesadas</div>
+              <div className="metric-cell__label">Compras históricas procesadas</div>
             </div>
             <div className="metric-cell">
               <div className="metric-cell__value">104,547</div>
-              <div className="metric-cell__label">Prendas indexadas en SVD 64-D + TF-IDF</div>
+              <div className="metric-cell__label">Prendas indexadas con SVD 64-D y TF-IDF</div>
             </div>
             <div className="metric-cell">
               <div className="metric-cell__value">+163%</div>
-              <div className="metric-cell__label">Mejora MAP@12 vs. baseline en clientes 29–90d</div>
+              <div className="metric-cell__label">Ganancia en MAP@12 frente al baseline (clientes 29–90d)</div>
             </div>
             <div className="metric-cell">
               <div className="metric-cell__value">&lt;19 ms</div>
-              <div className="metric-cell__label">Inferencia p95 en vivo con 61 features</div>
+              <div className="metric-cell__label">Tiempo de respuesta p95 con 61 variables</div>
             </div>
           </div>
         </div>
@@ -127,40 +127,41 @@ export function Home() {
         <div className="container">
           <p className="eyebrow">Cómo funciona</p>
           <h2 className="section-title">
-            Tres pasos. En tiempo real.{' '}
-            <span style={{ color: 'var(--ink-muted)' }}>Con la razón exacta de cada prenda.</span>
+            Qué pasa detrás de cada recomendación{' '}
+            <span style={{ color: 'var(--ink-muted)' }}>de principio a fin.</span>
           </h2>
 
           <div className="steps-grid">
             <div className="step-card">
-              <div className="step-card__num">01 · PUNTO DE PARTIDA</div>
-              <h3 className="step-card__title">Elige un cliente real o empieza de cero</h3>
+              <div className="step-card__num">01 · PERFIL</div>
+              <h3 className="step-card__title">Elige un comprador real o empieza desde cero</h3>
               <p className="step-card__desc">
-                Inspecciona 9 perfiles reales anonimizados con las fotos de su armario histórico, o configura un
-                visitante nuevo eligiendo colección y rango de edad.
+                Puedes revisar 9 perfiles anónimos con fotos de sus compras anteriores, o entrar como visitante nuevo
+                eligiendo sección y rango de edad.
               </p>
             </div>
             <div className="step-card">
-              <div className="step-card__num">02 · RECUPERACIÓN + RANKING</div>
-              <h3 className="step-card__title">Cinco señales compiten y LightGBM ordena</h3>
+              <div className="step-card__num">02 · CANDIDATOS Y RANKING</div>
+              <h3 className="step-card__title">Cinco señales proponen y LightGBM decide el orden</h3>
               <p className="step-card__desc">
-                Recuperamos candidatos por recompra con decaimiento, variantes de color, co-ocurrencia BM25 en
-                canasta, similitud SVD 64-D y tendencias de segmento, evaluando 61 features sin fugas temporales.
+                Primero filtramos el catálogo con historial reciente, variantes de color, co-ocurrencia BM25,
+                similitud SVD 64-D y tendencias por segmento. Después LightGBM evalúa 61 variables para armar el
+                Top 12.
               </p>
             </div>
             <div className="step-card">
-              <div className="step-card__num">03 · ADAPTACIÓN EN VIVO</div>
-              <h3 className="step-card__title">Cada vista, favorito o compra mueve tu ranking</h3>
+              <div className="step-card__num">03 · ACTUALIZACIÓN AL MOMENTO</div>
+              <h3 className="step-card__title">Cada clic, favorito o compra ajusta el Top 12</h3>
               <p className="step-card__desc">
-                Interactúa con cualquier prenda y observa en vivo qué artículos entran como nueva selección y
-                cuáles suben de posición gracias a <code>fold_in_user</code>.
+                Si interactúas con cualquier prenda, el modelo recalcula el perfil en vivo con{' '}
+                <code>fold_in_user</code> y te muestra qué artículos entraron nuevos o subieron de lugar.
               </p>
             </div>
           </div>
 
           <div style={{ marginTop: 28 }}>
             <Link to="/modelo" className="link-arrow">
-              Ver arquitectura, métricas offline y features de LightGBM <ArrowRight size={15} />
+              Ver arquitectura, métricas y variables del modelo <ArrowRight size={15} />
             </Link>
           </div>
         </div>
@@ -180,11 +181,11 @@ export function Home() {
             }}
           >
             <div>
-              <p className="eyebrow">Selección curada en vivo</p>
-              <h2 className="section-title">Así luce una recomendación explicable.</h2>
+              <p className="eyebrow">Ejemplo en vivo</p>
+              <h2 className="section-title">Así se ven las recomendaciones con su motivo.</h2>
             </div>
             <Link to="/para-ti" className="link-arrow">
-              Ir al estudio personalizado <ArrowRight size={15} />
+              Abrir el recomendador completo <ArrowRight size={15} />
             </Link>
           </div>
 
@@ -205,8 +206,8 @@ export function Home() {
       {/* Explore by Collection (Apple/Huella clean typographic list) */}
       <section className="home-section home-section--alt">
         <div className="container">
-          <p className="eyebrow">Explora el catálogo</p>
-          <h2 className="section-title">Para cada estilo y guardarropa.</h2>
+          <p className="eyebrow">Catálogo</p>
+          <h2 className="section-title">Explora por sección de H&amp;M.</h2>
 
           <div className="collection-list">
             {COLLECTIONS.map((col) => (
@@ -233,16 +234,16 @@ export function Home() {
               <Compass size={14} /> Espacio Latente SVD · 64 Dimensiones
             </span>
             <h2 className="section-title" style={{ color: '#ffffff' }}>
-              104,547 prendas proyectadas en una sola galaxia interactiva.
+              Las 104,547 prendas proyectadas en un mapa interactivo.
             </h2>
             <p className="lead">
-              Cada punto es una prenda real de H&amp;M posicionada según quiénes la compran junta y su firma
-              textil. Activa los arcos luminosos para ver cómo el motor conecta el armario histórico de un cliente
-              con sus 12 recomendaciones.
+              Cada punto representa una prenda del catálogo, ubicada cerca de otras que suelen comprar las mismas
+              personas. Puedes activar las conexiones para ver cómo el modelo liga las compras previas de un cliente
+              con su Top 12.
             </p>
             <div style={{ marginTop: 28, display: 'flex', flexWrap: 'wrap', gap: 12 }}>
               <Link to="/mapa" className="btn btn--light">
-                Abrir Mapa del Catálogo
+                Abrir mapa del catálogo
               </Link>
               <button
                 type="button"
@@ -253,7 +254,7 @@ export function Home() {
                 }}
               >
                 <Layers size={15} />
-                Probar modo Cold-Start
+                Probar como visitante nuevo
               </button>
             </div>
           </div>

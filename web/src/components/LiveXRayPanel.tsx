@@ -40,8 +40,8 @@ export function LiveXRayPanel() {
               <Activity size={13} /> RAYOS X EN VIVO
             </span>
             <span style={{ fontSize: '0.84rem', color: 'var(--ink-soft)' }}>
-              La telemetría milisegundo a milisegundo (embudo de 5 buscadores + scores LightGBM LambdaRank por
-              petición) se activa en la instancia con backend real FastAPI.
+              El desglose por petición (tiempos, generadores de Etapa 1 y puntajes de LightGBM) solo está disponible
+              en la versión conectada al backend de FastAPI.
             </span>
           </div>
           <Link to="/modelo" className="link-arrow" style={{ fontSize: '0.82rem' }}>
@@ -136,22 +136,22 @@ export function LiveXRayPanel() {
                   </div>
                   <ArrowRight size={16} className="xray-funnel__arrow" />
                   <div className="xray-funnel__step">
-                    <div className="xray-funnel__k">Carril Etapa 2</div>
+                    <div className="xray-funnel__k">Modelo Etapa 2</div>
                     <div className="xray-funnel__v" style={{ fontSize: '1.05rem' }}>
                       {stage2_ranker.cold_start_routed ? 'Cold-Start' : 'LightGBM LambdaRank'}
                     </div>
                     <div className="xray-funnel__sub">
                       {stage2_ranker.cold_start_routed
                         ? `Segmento: ${pipeline.segment_key}`
-                        : `${stage2_ranker.n_trees} árboles · ${stage2_ranker.n_features} features`}
+                        : `${stage2_ranker.n_trees} árboles · ${stage2_ranker.n_features} variables`}
                     </div>
                   </div>
                   <ArrowRight size={16} className="xray-funnel__arrow" />
                   <div className="xray-funnel__step xray-funnel__step--final">
-                    <div className="xray-funnel__k">Selección final</div>
+                    <div className="xray-funnel__k">Resultado final</div>
                     <div className="xray-funnel__v">Top-{pipeline.returned_k}</div>
                     <div className="xray-funnel__sub">
-                      {pipeline.base_history_count} base · {pipeline.live_events_count} eventos vivos
+                      {pipeline.base_history_count} previas · {pipeline.live_events_count} en sesión
                     </div>
                   </div>
                 </div>
@@ -162,14 +162,14 @@ export function LiveXRayPanel() {
                 <div className="xray-block__head">
                   <div>
                     <p className="eyebrow" style={{ marginBottom: 2 }}>
-                      <Cpu size={12} /> 02 · Aportación real de los generadores (Etapa 1)
+                      <Cpu size={12} /> 02 · Qué aportó cada generador (Etapa 1)
                     </p>
                     <h3 style={{ fontSize: '1rem', fontWeight: 620 }}>
-                      Candidatas recuperadas por cada buscador para este comprador
+                      Candidatas que encontró cada generador para este comprador
                     </h3>
                   </div>
                   <Link to="/mapa" className="link-arrow" style={{ fontSize: '0.82rem' }}>
-                    <Compass size={14} /> Ver arcos en Mapa SVD <ArrowRight size={13} />
+                    <Compass size={14} /> Ver conexiones en Mapa SVD <ArrowRight size={13} />
                   </Link>
                 </div>
 
@@ -203,10 +203,10 @@ export function LiveXRayPanel() {
                   <div className="xray-block__head">
                     <div>
                       <p className="eyebrow" style={{ marginBottom: 2 }}>
-                        03 · Matriz de decisión de LightGBM LambdaRank (Etapa 2)
+                        03 · Ranking de LightGBM LambdaRank (Etapa 2)
                       </p>
                       <h3 style={{ fontSize: '1rem', fontWeight: 620 }}>
-                        Puntaje final y consenso de buscadores en el Top-{stage2_ranker.top_items.length}
+                        Puntaje final y qué generadores propusieron cada prenda del Top-{stage2_ranker.top_items.length}
                       </h3>
                     </div>
                     <span

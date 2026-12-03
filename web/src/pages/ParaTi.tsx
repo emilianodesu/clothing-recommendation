@@ -55,14 +55,14 @@ export function ParaTi() {
         <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', gap: 16 }}>
           <div>
             <p className="eyebrow">
-              <Sparkles size={13} /> Estudio Personalizado · Motor v2
+              <Sparkles size={13} /> Recomendador · Motor v2
             </p>
             <h1 className="section-title" style={{ fontSize: 'clamp(2rem, 4.4vw, 3.2rem)' }}>
-              {isVisitor ? 'Tu selección de bienvenida.' : activeProfile?.label || 'Selección personalizada.'}
+              {isVisitor ? 'Empieza a explorar el catálogo.' : activeProfile?.label || 'Recomendaciones para ti.'}
             </h1>
             <p className="lead" style={{ marginTop: 8 }}>
               {isVisitor
-                ? 'Configura tus preferencias iniciales o interactúa con cualquier prenda para construir tu vector de estilo en vivo.'
+                ? 'Elige una sección o rango de edad, o dale clic a cualquier prenda para que el modelo empiece a aprender tus gustos.'
                 : activeProfile?.description}
             </p>
           </div>
@@ -244,12 +244,12 @@ export function ParaTi() {
             <div>
               <h2 style={{ fontSize: '1.02rem', fontWeight: 620 }}>
                 {customerHistory.history.length > 0
-                  ? 'Armario de partida (lo que este cliente ya compró)'
-                  : 'Señales capturadas en tu sesión en vivo'}
+                  ? 'Compras anteriores de este cliente'
+                  : 'Actividad reciente en tu sesión'}
               </h2>
               <p style={{ fontSize: '0.8rem', color: 'var(--ink-muted)', marginTop: 2 }}>
-                Haz clic en cualquier prenda para inspeccionarla. Tus favoritos y compras simuladas actualizan el
-                vector latente en tiempo real.
+                Haz clic en cualquier prenda para ver su ficha. Si marcas favoritos o simulas una compra, el
+                ranking se recalcula al momento.
               </p>
             </div>
             {customerHistory.live_events.length > 0 && (
@@ -315,8 +315,8 @@ export function ParaTi() {
         <div className="delta-banner" role="status">
           <span>
             {comparison.newCount > 0 || comparison.movedCount > 0
-              ? `Re-ranking en vivo completado: ${comparison.newCount} prenda(s) nueva(s) entraron al Top 12 y ${comparison.movedCount} cambiaron de posición.`
-              : 'Señal registrada. El Top 12 actual sigue siendo el óptimo para este perfil.'}
+              ? `Lista actualizada: entraron ${comparison.newCount} prenda(s) nueva(s) al Top 12 y ${comparison.movedCount} cambiaron de posición.`
+              : 'Listo, registramos tu interacción. El Top 12 se mantuvo igual para este perfil.'}
           </span>
           <span style={{ fontFamily: 'var(--f-mono)', fontSize: '0.75rem' }}>LightGBM LambdaRank</span>
         </div>
@@ -335,10 +335,10 @@ export function ParaTi() {
       >
         <p style={{ fontSize: '0.86rem', color: 'var(--ink-soft)' }}>
           {fallbackUsed
-            ? 'Mostrando tendencias personalizadas de arranque en frío (aún sin compras previas).'
+            ? 'Como todavía no hay compras previas, te mostramos lo más popular para este perfil.'
             : mode === 'discovery'
-              ? 'Modo Solo descubrimiento: excluye prendas ya compradas y deduplica variantes del mismo modelo.'
-              : 'Modo Equilibrado: combina afinidad de recompra, co-ocurrencia de canasta y descubrimiento latente.'}
+              ? 'Modo Solo descubrimiento: oculta prendas ya compradas y evita repetir variantes del mismo modelo.'
+              : 'Modo Equilibrado: mezcla prendas afines a tu historial, combinaciones frecuentes y novedades del catálogo.'}
         </p>
         <span style={{ fontFamily: 'var(--f-mono)', fontSize: '0.75rem', color: 'var(--ink-muted)' }}>
           TOP {recommendations.length} RECOMENDACIONES

@@ -475,12 +475,12 @@ export function Mapa() {
           Espacio Latente SVD · 64 Dimensiones
         </p>
         <h1 style={{ fontSize: '1.45rem', fontWeight: 630, letterSpacing: '-0.02em', lineHeight: 1.15 }}>
-          {galaxy ? formatInt(galaxy.total_catalog || galaxy.count) : '104,547'} prendas.{' '}
-          <span style={{ color: 'rgba(245,244,240,0.6)' }}>Así las agrupa el modelo.</span>
+          {galaxy ? formatInt(galaxy.total_catalog || galaxy.count) : '104,547'} prendas{' '}
+          <span style={{ color: 'rgba(245,244,240,0.6)' }}>agrupadas por similitud.</span>
         </h1>
         <p style={{ marginTop: 8, fontSize: '0.82rem', color: 'rgba(245,244,240,0.72)', lineHeight: 1.5 }}>
-          Dos prendas quedan cerca cuando los mismos compradores las eligen en la misma ventana temporal. Pasa el
-          cursor o haz clic en cualquier estrella para abrir su ficha.
+          Dos prendas aparecen cerca cuando los mismos clientes suelen comprarlas juntas. Pasa el cursor o haz clic
+          en cualquier punto para ver la prenda.
         </p>
         {mapError && <p style={{ marginTop: 8, color: '#FCA5A5', fontSize: '0.82rem' }}>{mapError}</p>}
       </div>
@@ -536,7 +536,7 @@ export function Mapa() {
           }}
         >
           <span>
-            <b style={{ color: '#E6B88A' }}>●</b> Armario histórico ({historyIds.length})
+            <b style={{ color: '#E6B88A' }}>●</b> Compras previas ({historyIds.length})
           </span>
           <span>
             <b style={{ color: '#7FC4FF' }}>●</b> Co-ocurrencia BM25

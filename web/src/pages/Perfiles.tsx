@@ -36,14 +36,13 @@ export function Perfiles() {
   return (
     <div className="container" style={{ paddingBottom: 72 }}>
       <header className="page-header">
-        <p className="eyebrow">Perfiles reales anonimizados</p>
+        <p className="eyebrow">Perfiles anónimos del dataset</p>
         <h1 className="display-hero" style={{ fontSize: 'clamp(2.2rem, 5vw, 3.8rem)' }}>
-          Prueba con clientes reales.
+          Prueba con compradores reales.
         </h1>
         <p className="lead" style={{ marginTop: 12 }}>
-          Cada perfil proviene de un comprador real del dataset oficial de H&amp;M con un patrón de estilo
-          reconocible en sus compras previas al corte temporal. Elige uno para inspeccionar su armario y ver qué le
-          recomienda LightGBM v2.
+          Estos 9 perfiles salen directamente del historial de H&amp;M antes de la fecha de corte. Escoge cualquiera
+          para ver qué compró y qué le recomienda el modelo v2.
         </p>
 
         <div style={{ marginTop: 22, display: 'flex', flexWrap: 'wrap', gap: 10 }}>

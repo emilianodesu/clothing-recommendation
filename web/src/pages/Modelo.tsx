@@ -66,17 +66,17 @@ export function Modelo() {
       {/* Editorial Header */}
       <section className="hero" style={{ textAlign: 'left', paddingBottom: 40 }}>
         <div className="container">
-          <p className="eyebrow">Arquitectura y Evaluación Rigurosa</p>
+          <p className="eyebrow">Arquitectura y evaluación</p>
           <h1 className="display-hero" style={{ maxWidth: '18ch' }}>
-            Dos etapas. Cinco señales.{' '}
+            Cómo está armado el recomendador{' '}
             <span className="muted-span">
-              Cero fugas <em>temporales</em>.
+              y cómo lo <em>evaluamos</em>.
             </span>
           </h1>
           <p className="lead" style={{ marginTop: 18 }}>
-            A diferencia de un recomendador estático de una sola matriz, ATELIER ejecuta recuperación híbrida
-            multi-generador seguida de un modelo LightGBM LambdaRank de 61 variables entrenado por ventanas
-            semanales estrictas.
+            En lugar de depender de una sola matriz de similitud, el sistema separa el problema en dos pasos:
+            primero recupera candidatos con cinco generadores complementarios y después un modelo LightGBM
+            LambdaRank con 61 variables ordena el Top 12 respetando cortes semanales estrictos.
           </p>
         </div>
       </section>
@@ -85,26 +85,26 @@ export function Modelo() {
       <section className="home-section home-section--alt">
         <div className="container">
           <p className="eyebrow">Etapa 1 + Etapa 2</p>
-          <h2 className="section-title">De 104,547 prendas a las 12 exactas en menos de 19 ms.</h2>
+          <h2 className="section-title">De 104,547 prendas al Top 12 en menos de 19 ms.</h2>
 
           <div className="arch-pipeline">
             <div className="arch-stage">
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
                 <span className="eyebrow" style={{ marginBottom: 4 }}>
-                  ETAPA 1 · RETRIEVAL MULTI-GENERADOR
+                  ETAPA 1 · RECUPERACIÓN DE CANDIDATOS
                 </span>
                 <span style={{ fontFamily: 'var(--f-mono)', fontSize: '0.76rem', color: 'var(--ink-muted)' }}>
                   104,547 → ~250 candidatos
                 </span>
               </div>
-              <h3 style={{ fontSize: '1.25rem', fontWeight: 620 }}>Cinco motores complementarios</h3>
+              <h3 style={{ fontSize: '1.25rem', fontWeight: 620 }}>Cinco generadores complementarios</h3>
 
               <div className="gen-list">
                 <div className="gen-item">
                   <div>
                     <strong>1. Historial con decaimiento doble</strong>
                     <p style={{ fontSize: '0.8rem', color: 'var(--ink-soft)' }}>
-                      Mezcla exponencial corto/largo plazo (τ = 14d y 60d) sobre ventana de 180 días.
+                      Pondera compras de corto y mediano plazo (τ = 14d y 60d) dentro de los últimos 180 días.
                     </p>
                   </div>
                   <span className="reason-pill reason-pill--recent">Top 80</span>
@@ -112,9 +112,9 @@ export function Modelo() {
 
                 <div className="gen-item">
                   <div>
-                    <strong>2. Variantes de modelo (product_code)</strong>
+                    <strong>2. Variantes del mismo modelo (product_code)</strong>
                     <p style={{ fontSize: '0.8rem', color: 'var(--ink-soft)' }}>
-                      Descubre nuevos colores y estampados de siluetas ya validadas por el cliente.
+                      Propone otros colores o estampados de prendas que el cliente ya compró antes.
                     </p>
                   </div>
                   <span className="reason-pill reason-pill--variant">Top 60</span>
@@ -122,9 +122,9 @@ export function Modelo() {
 
                 <div className="gen-item">
                   <div>
-                    <strong>3. Co-ocurrencia de canasta BM25</strong>
+                    <strong>3. Co-ocurrencia en canasta (BM25)</strong>
                     <p style={{ fontSize: '0.8rem', color: 'var(--ink-soft)' }}>
-                      Grafo disperso (90 días, semivida 14d, k1=1.2, b=0.75) de prendas compradas juntas.
+                      Grafo disperso (90 días, semivida de 14d, k1=1.2, b=0.75) con prendas que suelen comprarse juntas.
                     </p>
                   </div>
                   <span className="reason-pill reason-pill--cooc">Top 80</span>
@@ -132,9 +132,9 @@ export function Modelo() {
 
                 <div className="gen-item">
                   <div>
-                    <strong>4. Latente SVD 64-D + Contenido TF-IDF</strong>
+                    <strong>4. Espacio latente SVD 64-D + Contenido TF-IDF</strong>
                     <p style={{ fontSize: '0.8rem', color: 'var(--ink-soft)' }}>
-                      Proyección <code>fold_in_user</code> en tiempo real + 16,384 términos morfológicos.
+                      Proyección <code>fold_in_user</code> al vuelo y similitud sobre 16,384 términos del catálogo.
                     </p>
                   </div>
                   <span className="reason-pill reason-pill--latent">Top 60 + 60</span>
@@ -142,9 +142,9 @@ export function Modelo() {
 
                 <div className="gen-item">
                   <div>
-                    <strong>5. Popularidad por segmento demográfico</strong>
+                    <strong>5. Popularidad por segmento</strong>
                     <p style={{ fontSize: '0.8rem', color: 'var(--ink-soft)' }}>
-                      Tendencia semanal estratificada por colección preferida y rango de edad.
+                      Lo más vendido en la semana dentro de la sección preferida y el rango de edad del usuario.
                     </p>
                   </div>
                   <span className="reason-pill reason-pill--popular">Top 80</span>
@@ -168,17 +168,17 @@ export function Modelo() {
               <div>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
                   <span className="eyebrow" style={{ marginBottom: 4 }}>
-                    ETAPA 2 · LEARNING TO RANK
+                    ETAPA 2 · RANKING
                   </span>
                   <span style={{ fontFamily: 'var(--f-mono)', fontSize: '0.76rem', color: 'var(--ink-muted)' }}>
                     ~250 → Top 12
                   </span>
                 </div>
-                <h3 style={{ fontSize: '1.25rem', fontWeight: 620 }}>LightGBM LambdaRank ({data?.n_features || 61} features)</h3>
+                <h3 style={{ fontSize: '1.25rem', fontWeight: 620 }}>LightGBM LambdaRank ({data?.n_features || 61} variables)</h3>
                 <p style={{ marginTop: 10, fontSize: '0.9rem', color: 'var(--ink-soft)', lineHeight: 1.55 }}>
-                  Optimiza directamente <code>NDCG@15</code> por grupo de usuario usando 5 semanas deslizantes,
-                  muestreo inteligente de negativos y consenso entre generadores (<code>n_generators_hit</code>,{' '}
-                  <code>min_gen_rank</code>, <code>latent_x_cooc</code>).
+                  Optimiza <code>NDCG@15</code> por usuario usando 5 ventanas semanales, muestreo de negativos y
+                  señales de consenso entre generadores (<code>n_generators_hit</code>, <code>min_gen_rank</code>,{' '}
+                  <code>latent_x_cooc</code>).
                 </p>
 
                 <div className="spec-grid" style={{ marginTop: 18 }}>
@@ -189,9 +189,9 @@ export function Modelo() {
                     </div>
                   </div>
                   <div>
-                    <div className="spec-item__k">Árboles óptimos</div>
+                    <div className="spec-item__k">Árboles</div>
                     <div className="spec-item__v" style={{ fontFamily: 'var(--f-mono)' }}>
-                      {data?.best_iteration || 63} hojas=63
+                      {data?.best_iteration || 63} (hojas=63)
                     </div>
                   </div>
                   <div>
@@ -224,7 +224,7 @@ export function Modelo() {
                 }}
               >
                 <ShieldCheck size={18} />
-                <span>7 de 7 compuertas de calidad superadas sin regresiones de segmento</span>
+                <span>Pasó las 7 pruebas de calidad sin perder rendimiento en ningún segmento</span>
               </div>
             </div>
           </div>
@@ -234,11 +234,12 @@ export function Modelo() {
       {/* Real Validation Metrics & Fold Cohort Comparison */}
       <section className="home-section">
         <div className="container">
-          <p className="eyebrow">Resultados en Prueba Temporal Estricta (Cutoff 2020-09-16)</p>
-          <h2 className="section-title">Más del doble de precisión cuando el historial se enfría.</h2>
+          <p className="eyebrow">Evaluación temporal (corte 2020-09-16)</p>
+          <h2 className="section-title">Más del doble de precisión cuando el historial ya tiene semanas.</h2>
           <p className="lead" style={{ marginTop: 10 }}>
-            En un catálogo de 104,547 prendas, acertar las compras exactas de la semana siguiente es un problema
-            extremo de cola larga. Así rinde el motor v2 en evaluación ciega fuera de muestra:
+            Predecir exactamente qué va a comprar una persona la semana siguiente entre 104,547 prendas es difícil
+            por la cola larga del catálogo. Estos son los resultados del modelo v2 en la semana de prueba fuera de
+            muestra:
           </p>
 
           <div className="kpi-cards">
@@ -461,38 +462,38 @@ export function Modelo() {
       {/* Stack Tecnológico y Robustez de Producción */}
       <section className="home-section">
         <div className="container">
-          <p className="eyebrow">Ingeniería de Sistemas y MLOps</p>
-          <h2 className="section-title">Stack Tecnológico y Robustez de Producción.</h2>
+          <p className="eyebrow">Ingeniería y despliegue</p>
+          <h2 className="section-title">Cómo corre en producción.</h2>
           <p className="lead" style={{ marginTop: 10 }}>
-            Más allá del notebook: toda la plataforma opera contenerizada en Linux con aislamiento de redes,
-            verificación criptográfica de artefactos, pruebas adversariales y despliegue continuo con rollback
-            automático.
+            El proyecto no se quedó en un notebook: corre en contenedores Docker sobre Linux con redes separadas,
+            artefactos verificados con SHA-256, pruebas automatizadas y rollback automático si algo falla al
+            desplegar.
           </p>
 
           {/* Container Architecture Diagram */}
           <div className="stack-flow" aria-label="Arquitectura de contenedores en producción">
             <div className="stack-node">
-              <span className="stack-node__tag">PERÍMETRO TLS</span>
-              <strong>Caddy 2.11 HTTPS</strong>
-              <span>forward_auth + headers</span>
+              <span className="stack-node__tag">ACCESO HTTPS</span>
+              <strong>Caddy 2.11</strong>
+              <span>forward_auth y cabeceras</span>
             </div>
             <ArrowRight size={18} className="stack-flow__arrow" />
             <div className="stack-node">
               <span className="stack-node__tag">FRONTEND :8501</span>
               <strong>ATELIER React + Vite</strong>
-              <span>SPA + Proxy ASGI acotado</span>
+              <span>SPA + proxy ASGI</span>
             </div>
             <ArrowRight size={18} className="stack-flow__arrow" />
             <div className="stack-node stack-node--highlight">
-              <span className="stack-node__tag">MOTOR :8000</span>
+              <span className="stack-node__tag">API :8000</span>
               <strong>FastAPI + Polars + LightGBM</strong>
-              <span>Zero sklearn · SVD + LambdaRank</span>
+              <span>Sin sklearn · SVD + LambdaRank</span>
             </div>
             <ArrowRight size={18} className="stack-flow__arrow" />
             <div className="stack-node">
-              <span className="stack-node__tag">PERSISTENCIA</span>
+              <span className="stack-node__tag">BASE DE DATOS</span>
               <strong>PostgreSQL 17</strong>
-              <span>Event streams + advisory leases</span>
+              <span>Streams de eventos y locks</span>
             </div>
           </div>
 
@@ -503,10 +504,10 @@ export function Modelo() {
                 <Cpu size={18} />
               </div>
               <div className="stack-card__metric">p95 14.7–25.1 ms</div>
-              <h3 className="stack-card__title">Latencia CPU sin GPU</h3>
+              <h3 className="stack-card__title">Rápido en CPU, sin GPU</h3>
               <p className="stack-card__desc">
-                Inferencia estrictamente por debajo de 40 ms en CPU usando NumPy/SciPy disperso, Polars y LightGBM
-                monohilo sin dependencias pesadas de <code>scikit-learn</code>.
+                Cada petición responde en menos de 40 ms usando NumPy/SciPy disperso, Polars y LightGBM en un solo
+                hilo, sin depender de <code>scikit-learn</code> en producción.
               </p>
             </article>
 
@@ -515,10 +516,10 @@ export function Modelo() {
                 <TestTube2 size={18} />
               </div>
               <div className="stack-card__metric">336+ pruebas</div>
-              <h3 className="stack-card__title">Verificación en 5 niveles</h3>
+              <h3 className="stack-card__title">Probado de punta a punta</h3>
               <p className="stack-card__desc">
-                Más de 184 pruebas unitarias en sandbox aislado sin red, 134 pruebas E2E hasta Tier 5 adversarial
-                (payloads malformados y límites) y 24 pruebas de host y gateway.
+                Más de 184 pruebas unitarias en un contenedor sin acceso a red, 134 pruebas E2E (incluyendo casos
+                límite y payloads malformados) y 24 verificaciones del servidor y proxy.
               </p>
             </article>
 
@@ -527,10 +528,10 @@ export function Modelo() {
                 <PackageCheck size={18} />
               </div>
               <div className="stack-card__metric">SHA-256 + Rollback</div>
-              <h3 className="stack-card__title">Paquete portable verificable</h3>
+              <h3 className="stack-card__title">Releases verificados</h3>
               <p className="stack-card__desc">
-                Cada release <code>v2-*</code> se sella con manifiesto de hashes SHA-256, swap atómico en memoria y
-                rollback automático en <code>hm-deploy.sh</code> si falla cualquier sonda.
+                Cada paquete <code>v2-*</code> incluye un manifiesto con hashes SHA-256, recarga atómica en memoria
+                y rollback automático en <code>hm-deploy.sh</code> si falla alguna revisión.
               </p>
             </article>
 
@@ -539,10 +540,10 @@ export function Modelo() {
                 <HardDrive size={18} />
               </div>
               <div className="stack-card__metric">O(1) · &lt; 3.3 GB RAM</div>
-              <h3 className="stack-card__title">Caché sobre archivo de 30.8 GB</h3>
+              <h3 className="stack-card__title">Imágenes leídas directo del ZIP (30.8 GB)</h3>
               <p className="stack-card__desc">
-                <code>ImageCache</code> mantiene el índice persistente <code>ZipFile.getinfo()</code> sin extraer el
-                archivo completo, con caché LRU acotada de 256 MiB y protección contra symlinks.
+                <code>ImageCache</code> mantiene abierto el índice <code>ZipFile.getinfo()</code> sin descomprimir
+                los 30.8 GB a disco, con caché LRU de 256 MiB y validación contra symlinks.
               </p>
             </article>
 
@@ -551,10 +552,10 @@ export function Modelo() {
                 <Lock size={18} />
               </div>
               <div className="stack-card__metric">scrypt + HMAC-SHA256</div>
-              <h3 className="stack-card__title">Seguridad perimetral</h3>
+              <h3 className="stack-card__title">Control de acceso</h3>
               <p className="stack-card__desc">
-                Contraseñas hasheadas con <code>hashlib.scrypt</code> salado, cookies <code>HttpOnly/Secure</code>{' '}
-                firmadas con HMAC, rate limiting por IP en memoria y contenedores <code>read_only</code>.
+                Contraseñas protegidas con <code>hashlib.scrypt</code>, cookies <code>HttpOnly/Secure</code>{' '}
+                firmadas con HMAC, límite de peticiones por IP y contenedores en modo <code>read_only</code>.
               </p>
             </article>
 
@@ -563,10 +564,10 @@ export function Modelo() {
                 <Database size={18} />
               </div>
               <div className="stack-card__metric">uv.lock + Docker</div>
-              <h3 className="stack-card__title">Reproducibilidad determinista</h3>
+              <h3 className="stack-card__title">Entorno reproducible</h3>
               <p className="stack-card__desc">
-                Dependencias fijadas en <code>uv.lock</code>, imágenes base con digest SHA-256 inmutable, semillas
-                deterministas en LightGBM/SVD y corte temporal estricto <code>&lt; cutoff</code>.
+                Dependencias fijadas en <code>uv.lock</code>, imágenes base ancladas por digest SHA-256, semillas
+                fijas en LightGBM/SVD y corte temporal estricto <code>&lt; cutoff</code>.
               </p>
             </article>
           </div>
@@ -576,41 +577,41 @@ export function Modelo() {
       {/* Temporal Discipline & Academic Honesty */}
       <section className="home-section home-section--alt">
         <div className="container">
-          <p className="eyebrow">Con honestidad académica</p>
-          <h2 className="section-title">Garantías temporales y límites conocidos.</h2>
+          <p className="eyebrow">Reglas y alcances del experimento</p>
+          <h2 className="section-title">Qué garantiza el sistema y cuáles son sus límites.</h2>
 
           <div className="honesty-table">
             <div className="honesty-row">
-              <strong>Corte temporal estricto (&lt; cutoff)</strong>
+              <strong>Sin fuga de datos del futuro (&lt; cutoff)</strong>
               <p style={{ color: 'var(--ink-soft)' }}>
-                Ningún vector SVD, vocabulario TF-IDF, matriz de co-ocurrencia ni estadística de usuario/prenda
-                observa transacciones en o después de la fecha de corte (<code>2020-09-23</code> en producción;{' '}
-                <code>2020-09-16</code> en prueba ciega).
+                Ningún vector SVD, vocabulario TF-IDF, matriz de co-ocurrencia ni estadística de usuario o prenda usa
+                compras en o después de la fecha de corte (<code>2020-09-23</code> en producción;{' '}
+                <code>2020-09-16</code> en prueba).
               </p>
             </div>
 
             <div className="honesty-row">
-              <strong>Las explicaciones reflejan señales, no causalidad</strong>
+              <strong>Las etiquetas muestran la señal, no causalidad</strong>
               <p style={{ color: 'var(--ink-soft)' }}>
-                Etiquetas como <em>Combina con tu armario</em> o <em>Estilo latente · SVD</em> indican qué
-                generador de Etapa 1 aportó mayor evidencia para esa prenda; no prueban intención psicológica de
-                compra.
+                Etiquetas como <em>Combina con tu historial</em> o <em>Estilo similar · SVD</em> solo indican qué
+                generador de Etapa 1 aportó más evidencia para sugerir la prenda; no explican por qué una persona
+                decide comprarla.
               </p>
             </div>
 
             <div className="honesty-row">
-              <strong>Categorías del catálogo ≠ género del cliente</strong>
+              <strong>Secciones del catálogo ≠ género del cliente</strong>
               <p style={{ color: 'var(--ink-soft)' }}>
-                <em>Mujer</em>, <em>Hombre</em>, <em>Divided</em> y <em>Niños</em> son divisiones comerciales del
-                catálogo de H&amp;M elegidas a partir de compras observadas, nunca atributos demográficos inferidos.
+                <em>Mujer</em>, <em>Hombre</em>, <em>Divided</em> y <em>Niños</em> son simplemente departamentos
+                del catálogo de H&amp;M tomados de las compras registradas, no atributos demográficos inferidos.
               </p>
             </div>
 
             <div className="honesty-row">
-              <strong>Ventana histórica del dataset Kaggle</strong>
+              <strong>Datos históricos de Kaggle</strong>
               <p style={{ color: 'var(--ink-soft)' }}>
-                El corpus oficial de H&amp;M cubre transacciones reales hasta septiembre de 2020. Las interacciones
-                en vivo se registran como simulación aislada por sesión sin cobros ni pedidos reales.
+                El dataset oficial de H&amp;M llega hasta septiembre de 2020. Las interacciones que hagas aquí se
+                guardan solo en tu sesión de prueba, sin cobros ni pedidos reales.
               </p>
             </div>
           </div>

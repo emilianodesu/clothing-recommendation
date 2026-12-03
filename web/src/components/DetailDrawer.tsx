@@ -86,18 +86,18 @@ export function DetailDrawer() {
 
             <div className="spec-grid">
               <div>
-                <div className="spec-item__k">Tono cromático</div>
+                <div className="spec-item__k">Color</div>
                 <div className="spec-item__v swatch-inline">
                   <i className="swatch-dot" style={{ background: colourHex(meta?.colour_group_name) }} />
                   {labelEs(meta?.colour_group_name, 'Neutro')}
                 </div>
               </div>
               <div>
-                <div className="spec-item__k">Textura / Acabado</div>
+                <div className="spec-item__k">Estampado / acabado</div>
                 <div className="spec-item__v">{labelEs(meta?.graphical_appearance_name, 'Liso')}</div>
               </div>
               <div>
-                <div className="spec-item__k">Demanda 7d / 28d</div>
+                <div className="spec-item__k">Ventas 7d / 28d</div>
                 <div className="spec-item__v" style={{ fontFamily: 'var(--f-mono)' }}>
                   {formatInt(meta?.item_count7)} / {formatInt(meta?.item_count28)} compras
                 </div>

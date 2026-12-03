@@ -59,14 +59,14 @@ export function Tienda() {
   return (
     <div className="container" style={{ paddingBottom: 80 }}>
       <header className="page-header">
-        <p className="eyebrow">Boutique H&amp;M · Exploración Directa</p>
+        <p className="eyebrow">Catálogo H&amp;M</p>
         <h1 className="section-title" style={{ fontSize: 'clamp(2.1rem, 4.5vw, 3.3rem)' }}>
-          Explora el catálogo e impulsa tu perfil.
+          Explora las prendas del catálogo.
         </h1>
         <p className="lead" style={{ marginTop: 8 }}>
-          Busca por tipo de prenda, color o descripción. Cada prenda que guardes en favoritos o compres aquí
-          alimenta inmediatamente tus recomendaciones en <em>Para ti</em>.
-          {IS_STATIC_DEMO && ' (Mostrando muestra curada de alta rotación en la edición estática).'}
+          Busca por tipo de prenda, color o texto. Todo lo que marques como favorito o compres aquí se refleja de
+          inmediato en <em>Para ti</em>.
+          {IS_STATIC_DEMO && ' (En la versión estática se muestra una selección del catálogo).'}
         </p>
       </header>
 
