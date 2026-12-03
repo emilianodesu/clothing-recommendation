@@ -1,5 +1,5 @@
 from datetime import date, timezone
-from typing import Literal
+from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, AwareDatetime, field_validator
 
 
@@ -19,6 +19,7 @@ class RecommendationRequest(StrictModel):
                   str] = Field(default_factory=dict, max_length=3)
     mode: Literal['balanced', 'discovery'] = 'balanced'
     preferences: ColdStartPreferences | None = None
+    include_trace: bool = False
 
     @field_validator('filters')
     @classmethod
@@ -58,6 +59,7 @@ class RecommendationResponse(StrictModel):
     features_timestamp: date
     fallback: bool
     items: list[RecommendationItem]
+    trace: dict[str, Any] | None = None
 
 
 class PrepareRequest(StrictModel):

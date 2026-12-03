@@ -2,6 +2,7 @@ import { Compass, RotateCcw, Sparkles, Users } from 'lucide-react';
 import { motion } from 'motion/react';
 import { Link } from 'react-router-dom';
 import { imageUrl } from '../api';
+import { LiveXRayPanel } from '../components/LiveXRayPanel';
 import { ProductCard } from '../components/ProductCard';
 import { useShopper } from '../context/ShopperContext';
 import { labelEs, sectionEs } from '../i18n';
@@ -305,6 +306,9 @@ export function ParaTi() {
           </div>
         </section>
       )}
+
+      {/* Live X-Ray per-request inspection panel */}
+      <LiveXRayPanel />
 
       {/* Live Re-ranking Delta Banner */}
       {comparison && (

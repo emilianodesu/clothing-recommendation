@@ -222,7 +222,7 @@ def create_app(
             'data_as_of': state.data_as_of.isoformat(),
         }
 
-    @app.post('/recommend', response_model=RecommendationResponse)
+    @app.post('/recommend', response_model=RecommendationResponse, response_model_exclude_none=True)
     def recommend(request: RecommendationRequest):
         started = time.perf_counter()
         status = 'ok'

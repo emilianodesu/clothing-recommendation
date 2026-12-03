@@ -203,7 +203,7 @@ def install_events(app, registry, admin):
                     popular=tuple(popular),
                     history=tuple(history),
                     live_events=live_events,
-                ).model_dump(mode='json')
+                ).model_dump(mode='json', exclude_none=True)
             else:
                 state = replace(
                     base,
@@ -211,7 +211,7 @@ def install_events(app, registry, admin):
                     histories=MappingProxyType({request.customer_id: tuple(history)}),
                     popularity=tuple(popular),
                 )
-                body = state.recommend(request).model_dump(mode='json')
+                body = state.recommend(request).model_dump(mode='json', exclude_none=True)
             body.update(
                 stream_id=stream_id,
                 revision=revision,

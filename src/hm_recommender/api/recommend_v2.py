@@ -13,6 +13,7 @@ from datetime import date, datetime, timezone
 import gc
 import math
 from pathlib import Path
+import time
 from types import MappingProxyType
 from typing import Any
 from uuid import uuid4
@@ -43,6 +44,15 @@ from hm_recommender.v2.retrieval import (
 )
 
 FILTERS: tuple[str, ...] = ('product_type_name', 'product_group_name', 'colour_group_name')
+TRACE_GENERATOR_META: tuple[tuple[str, str], ...] = (
+    ('history_decay', 'Historial reciente (14d/60d)'),
+    ('product_code_variants', 'Variantes de color'),
+    ('cooccurrence', 'Co-ocurrencia BM25'),
+    ('latent_svd', 'Espacio latente SVD 64-D'),
+    ('content_tfidf', 'Contenido TF-IDF 16K'),
+    ('segment_popularity', 'Tendencia de segmento'),
+    ('global_pop7d', 'Popularidad global 7d'),
+)
 
 
 def _build_variant_matrix_from_catalog(
@@ -208,9 +218,50 @@ class TwoStageState:
         history: Sequence[str] | None,
         live_events: Sequence[Mapping[str, Any]] | Sequence[tuple[str, str]] | Mapping[str, float] | None,
     ) -> RecommendationResponse:
+        include_trace = bool(getattr(request, 'include_trace', False))
+        t0 = time.perf_counter() if include_trace else 0.0
+        gen_counts = [0] * 7
+
         if request.filters:
             eligible_articles = self.eligible(request.filters)
             if not eligible_articles:
+                empty_trace: dict[str, Any] | None = None
+                if include_trace:
+                    elapsed = round((time.perf_counter() - t0) * 1000.0, 2)
+                    cfg_empty = self._retrieval_config
+                    limits = (
+                        cfg_empty.history_limit,
+                        cfg_empty.variant_limit,
+                        cfg_empty.cooc_limit,
+                        cfg_empty.latent_limit,
+                        cfg_empty.content_limit,
+                        cfg_empty.segment_pop_limit,
+                        cfg_empty.global_pop_limit,
+                    )
+                    empty_trace = {
+                        'timings_ms': {'stage1_ms': elapsed, 'stage2_ms': 0.0, 'total_ms': elapsed},
+                        'pipeline': {
+                            'catalog_size': len(self._article_ids),
+                            'pool_unique_candidates': 0,
+                            'filtered_candidates': 0,
+                            'returned_k': 0,
+                            'mode': getattr(request, 'mode', 'balanced'),
+                            'cold_start_routed': True,
+                            'segment_key': 'global',
+                            'base_history_count': 0,
+                            'live_events_count': 0,
+                        },
+                        'stage1_generators': [
+                            {'key': k, 'label': lbl, 'count': 0, 'limit': int(lim)}
+                            for (k, lbl), lim in zip(TRACE_GENERATOR_META, limits)
+                        ],
+                        'stage2_ranker': {
+                            'n_trees': int(self._booster.num_trees()) if hasattr(self._booster, 'num_trees') else 0,
+                            'n_features': int(self._booster.num_feature()) if hasattr(self._booster, 'num_feature') else 0,
+                            'cold_start_routed': True,
+                            'top_items': [],
+                        },
+                    }
                 return RecommendationResponse(
                     request_id=str(uuid4()),
                     release_id=self.release_id,
@@ -218,6 +269,7 @@ class TwoStageState:
                     features_timestamp=cutoff,
                     fallback=True,
                     items=[],
+                    trace=empty_trace,
                 )
             eligible_nodes: set[int] | None = {self._article_to_idx[a] for a in eligible_articles}
         else:
@@ -346,6 +398,7 @@ class TwoStageState:
             p_nodes = np.fromiter(purchase_weights.keys(), dtype=np.int32)
             p_vals = np.fromiter(purchase_weights.values(), dtype=np.float32)
             order = np.lexsort((p_nodes, -p_vals))[: cfg.history_limit]
+            gen_counts[0] = int(order.size)
             for rank_i, pos_i in enumerate(order, start=1):
                 sc_list, rk_list = _ensure_node(int(p_nodes[pos_i]))
                 sc_list[0] = float(p_vals[pos_i])
@@ -375,6 +428,7 @@ class TwoStageState:
                     vals = vals[mask]
                     if cols.size:
                         order = np.lexsort((cols, -vals))[: cfg.variant_limit]
+                        gen_counts[1] = int(order.size)
                         for rank_i, pos_i in enumerate(order, start=1):
                             sc_list, rk_list = _ensure_node(int(cols[pos_i]))
                             sc_list[1] = float(vals[pos_i])
@@ -393,6 +447,7 @@ class TwoStageState:
                         vals = vals[pos_mask]
                     if cols.size:
                         order = np.lexsort((cols, -vals))[: cfg.cooc_limit]
+                        gen_counts[2] = int(order.size)
                         for rank_i, pos_i in enumerate(order, start=1):
                             sc_list, rk_list = _ensure_node(int(cols[pos_i]))
                             sc_list[2] = float(vals[pos_i])
@@ -406,6 +461,7 @@ class TwoStageState:
                     top_k=cfg.latent_limit,
                     exclude_indices=purchased_arr,
                 )
+                gen_counts[3] = int(l_idx.size)
                 for rank_i, (ni, sc) in enumerate(zip(l_idx, l_sc), start=1):
                     sc_list, rk_list = _ensure_node(int(ni))
                     sc_list[3] = float(sc)
@@ -419,6 +475,7 @@ class TwoStageState:
                     top_k=cfg.content_limit,
                     exclude_indices=purchased_arr,
                 )
+                gen_counts[4] = int(c_idx.size)
                 for rank_i, (ni, sc) in enumerate(zip(c_idx, c_sc), start=1):
                     sc_list, rk_list = _ensure_node(int(ni))
                     sc_list[4] = float(sc)
@@ -446,14 +503,18 @@ class TwoStageState:
                 pref_ig = pref_dict['index_group_name']
 
         has_real_segment = (age_b != 'unknown') or (pref_ig != '')
+        resolved_seg_key: tuple[str, str] | None = None
         if has_real_segment and self._seg_pop_arrays:
             seg_key = self._resolve_seg_key(age_b, pref_ig)
             has_real_segment = seg_key != (_ALL_SEG, _ALL_SEG)
+            resolved_seg_key = seg_key if has_real_segment else None
             seg_entry = self._seg_pop_arrays.get(seg_key) if has_real_segment else None
             if seg_entry is not None:
                 seg_nodes, seg_scores, seg_ranks = seg_entry
+                seg_slice = seg_nodes[: cfg.segment_pop_limit]
+                gen_counts[5] = int(len(seg_slice))
                 for ni, sc, rk in zip(
-                    seg_nodes[: cfg.segment_pop_limit],
+                    seg_slice,
                     seg_scores[: cfg.segment_pop_limit],
                     seg_ranks[: cfg.segment_pop_limit],
                 ):
@@ -464,8 +525,10 @@ class TwoStageState:
             has_real_segment = False
 
         # 5b. global pop7d
+        pop7_slice = self._pop7d_nodes[: cfg.global_pop_limit]
+        gen_counts[6] = int(len(pop7_slice))
         for ni, sc, rk in zip(
-            self._pop7d_nodes[: cfg.global_pop_limit],
+            pop7_slice,
             self._pop7d_scores[: cfg.global_pop_limit],
             self._pop7d_ranks[: cfg.global_pop_limit],
         ):
@@ -526,6 +589,46 @@ class TwoStageState:
                     break
 
         if not cand_nodes:
+            empty_cand_trace: dict[str, Any] | None = None
+            if include_trace:
+                elapsed = round((time.perf_counter() - t0) * 1000.0, 2)
+                limits = (
+                    cfg.history_limit,
+                    cfg.variant_limit,
+                    cfg.cooc_limit,
+                    cfg.latent_limit,
+                    cfg.content_limit,
+                    cfg.segment_pop_limit,
+                    cfg.global_pop_limit,
+                )
+                empty_cand_trace = {
+                    'timings_ms': {'stage1_ms': elapsed, 'stage2_ms': 0.0, 'total_ms': elapsed},
+                    'pipeline': {
+                        'catalog_size': len(self._article_ids),
+                        'pool_unique_candidates': len(pool),
+                        'filtered_candidates': 0,
+                        'returned_k': 0,
+                        'mode': mode,
+                        'cold_start_routed': True,
+                        'segment_key': (
+                            f'{resolved_seg_key[0]} · {resolved_seg_key[1]}'
+                            if resolved_seg_key is not None
+                            else 'global'
+                        ),
+                        'base_history_count': int(base_nodes.size),
+                        'live_events_count': len(parsed_live_for_features),
+                    },
+                    'stage1_generators': [
+                        {'key': k, 'label': lbl, 'count': gen_counts[i], 'limit': int(lim)}
+                        for i, ((k, lbl), lim) in enumerate(zip(TRACE_GENERATOR_META, limits))
+                    ],
+                    'stage2_ranker': {
+                        'n_trees': int(self._booster.num_trees()) if hasattr(self._booster, 'num_trees') else 0,
+                        'n_features': int(self._booster.num_feature()) if hasattr(self._booster, 'num_feature') else 0,
+                        'cold_start_routed': True,
+                        'top_items': [],
+                    },
+                }
             return RecommendationResponse(
                 request_id=str(uuid4()),
                 release_id=self.release_id,
@@ -533,8 +636,10 @@ class TwoStageState:
                 features_timestamp=cutoff,
                 fallback=True,
                 items=[],
+                trace=empty_cand_trace,
             )
 
+        t_stage1 = time.perf_counter() if include_trace else 0.0
         n_cands = len(cand_nodes)
         cand_article_ids = [self._article_ids[ni] for ni in cand_nodes]
         cand_data: dict[str, pl.Series] = {
@@ -604,10 +709,11 @@ class TwoStageState:
             selected_indices = order[: request.k]
 
         items: list[RecommendationItem] = []
+        top_items_trace: list[dict[str, Any]] = []
         for rank_out, idx in enumerate(selected_indices, start=1):
             ni = cand_nodes[idx]
             aid = cand_article_ids[idx]
-            rk_list = pool[ni][1]
+            sc_list, rk_list = pool[ni]
             reason = self._select_reason(
                 ni,
                 rk_list,
@@ -617,6 +723,26 @@ class TwoStageState:
                 has_real_segment=has_real_segment,
             )
             items.append(RecommendationItem(article_id=aid, rank=rank_out, reason=reason))  # type: ignore[arg-type]
+            if include_trace:
+                active_gens: list[str] = []
+                gen_scores: dict[str, float] = {}
+                for g_i, (g_key, _) in enumerate(TRACE_GENERATOR_META):
+                    if rk_list[g_i] < sentinel:
+                        active_gens.append(g_key)
+                        gen_scores[g_key] = round(float(sc_list[g_i]), 4)
+                if ni in direct_live_weights and direct_live_weights[ni] > 0.0:
+                    active_gens.append('live_session')
+                    gen_scores['live_session'] = round(float(direct_live_weights[ni]), 4)
+                top_items_trace.append(
+                    {
+                        'rank': rank_out,
+                        'article_id': aid,
+                        'reason': reason,
+                        'score': round(float(scores[idx]), 4),
+                        'generators': active_gens,
+                        'gen_scores': gen_scores,
+                    }
+                )
 
         if mode == 'discovery' and len(items) < request.k:
             seen_aids = {it.article_id for it in items}
@@ -635,9 +761,66 @@ class TwoStageState:
                         continue
                     seen_pcodes.add(pcode)
                 seen_aids.add(aid)
-                items.append(RecommendationItem(article_id=aid, rank=len(items) + 1, reason='popular_7d'))
+                rank_out = len(items) + 1
+                items.append(RecommendationItem(article_id=aid, rank=rank_out, reason='popular_7d'))
+                if include_trace:
+                    top_items_trace.append(
+                        {
+                            'rank': rank_out,
+                            'article_id': aid,
+                            'reason': 'popular_7d',
+                            'score': round(float(math.log1p(float(self._item_count7[ni]))), 4),
+                            'generators': ['global_pop7d'],
+                            'gen_scores': {'global_pop7d': round(float(math.log1p(float(self._item_count7[ni]))), 4)},
+                        }
+                    )
                 if len(items) >= request.k:
                     break
+
+        trace_payload: dict[str, Any] | None = None
+        if include_trace:
+            t_stage2 = time.perf_counter()
+            limits = (
+                cfg.history_limit,
+                cfg.variant_limit,
+                cfg.cooc_limit,
+                cfg.latent_limit,
+                cfg.content_limit,
+                cfg.segment_pop_limit,
+                cfg.global_pop_limit,
+            )
+            trace_payload = {
+                'timings_ms': {
+                    'stage1_ms': round((t_stage1 - t0) * 1000.0, 2),
+                    'stage2_ms': round((t_stage2 - t_stage1) * 1000.0, 2),
+                    'total_ms': round((t_stage2 - t0) * 1000.0, 2),
+                },
+                'pipeline': {
+                    'catalog_size': len(self._article_ids),
+                    'pool_unique_candidates': len(pool),
+                    'filtered_candidates': n_cands,
+                    'returned_k': len(items),
+                    'mode': mode,
+                    'cold_start_routed': bool(is_cold_start),
+                    'segment_key': (
+                        f'{resolved_seg_key[0]} · {resolved_seg_key[1]}'
+                        if resolved_seg_key is not None
+                        else 'global'
+                    ),
+                    'base_history_count': int(base_nodes.size),
+                    'live_events_count': len(parsed_live_for_features),
+                },
+                'stage1_generators': [
+                    {'key': k, 'label': lbl, 'count': gen_counts[i], 'limit': int(lim)}
+                    for i, ((k, lbl), lim) in enumerate(zip(TRACE_GENERATOR_META, limits))
+                ],
+                'stage2_ranker': {
+                    'n_trees': int(self._booster.num_trees()) if hasattr(self._booster, 'num_trees') else 0,
+                    'n_features': int(X.shape[1]) if hasattr(X, 'shape') and len(X.shape) == 2 else 0,
+                    'cold_start_routed': bool(is_cold_start),
+                    'top_items': top_items_trace,
+                },
+            }
 
         return RecommendationResponse(
             request_id=str(uuid4()),
@@ -646,6 +829,7 @@ class TwoStageState:
             features_timestamp=cutoff,
             fallback=bool(is_cold_start),
             items=items,
+            trace=trace_payload,
         )
 
     @staticmethod

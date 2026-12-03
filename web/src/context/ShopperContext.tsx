@@ -13,6 +13,7 @@ import {
   type ArticleMeta,
   type CustomerHistoryResponse,
   type DemoProfile,
+  type RecommendationTrace,
   type RecommendedItem,
   type StreamInfo,
 } from '../api';
@@ -40,6 +41,7 @@ interface ShopperContextValue {
   setPreferences: (p: Record<string, string>) => void;
   filterOptions: Record<string, string[]>;
   recommendations: RecommendedItem[];
+  lastTrace: RecommendationTrace | null;
   articlesById: Record<string, ArticleMeta>;
   customerHistory: CustomerHistoryResponse | null;
   fallbackUsed: boolean;
@@ -72,6 +74,7 @@ export function ShopperProvider({ children }: { children: ReactNode }) {
   const [preferences, setPreferences] = useState<Record<string, string>>({});
 
   const [recommendations, setRecommendations] = useState<RecommendedItem[]>([]);
+  const [lastTrace, setLastTrace] = useState<RecommendationTrace | null>(null);
   const [articlesById, setArticlesById] = useState<Record<string, ArticleMeta>>({});
   const [customerHistory, setCustomerHistory] = useState<CustomerHistoryResponse | null>(null);
   const [fallbackUsed, setFallbackUsed] = useState(false);
@@ -160,6 +163,7 @@ export function ShopperProvider({ children }: { children: ReactNode }) {
 
         setArticlesById((prev) => ({ ...prev, ...lookedUp }));
         setRecommendations(recRes.items);
+        setLastTrace(recRes.trace ?? null);
         setFallbackUsed(recRes.fallback);
         setCustomerHistory(histRes);
 
@@ -284,6 +288,7 @@ export function ShopperProvider({ children }: { children: ReactNode }) {
       setPreferences,
       filterOptions,
       recommendations,
+      lastTrace,
       articlesById,
       customerHistory,
       fallbackUsed,
@@ -312,6 +317,7 @@ export function ShopperProvider({ children }: { children: ReactNode }) {
       preferences,
       filterOptions,
       recommendations,
+      lastTrace,
       articlesById,
       customerHistory,
       fallbackUsed,

@@ -31,6 +31,48 @@ export interface RecommendedItem {
   reason?: string;
 }
 
+export interface TraceGeneratorCount {
+  key: string;
+  label: string;
+  count: number;
+  limit: number;
+}
+
+export interface TraceTopItem {
+  rank: number;
+  article_id: string;
+  reason: string;
+  score: number;
+  generators: string[];
+  gen_scores: Record<string, number>;
+}
+
+export interface RecommendationTrace {
+  timings_ms: {
+    stage1_ms: number;
+    stage2_ms: number;
+    total_ms: number;
+  };
+  pipeline: {
+    catalog_size: number;
+    pool_unique_candidates: number;
+    filtered_candidates: number;
+    returned_k: number;
+    mode: string;
+    cold_start_routed: boolean;
+    segment_key: string;
+    base_history_count: number;
+    live_events_count: number;
+  };
+  stage1_generators: TraceGeneratorCount[];
+  stage2_ranker: {
+    n_trees: number;
+    n_features: number;
+    cold_start_routed: boolean;
+    top_items: TraceTopItem[];
+  };
+}
+
 export interface DemoProfile {
   customer_id: string;
   key: string;
@@ -456,7 +498,7 @@ export const api = {
     filters: Record<string, string>;
     preferences: Record<string, string>;
     k?: number;
-  }): Promise<{ items: RecommendedItem[]; fallback: boolean }> {
+  }): Promise<{ items: RecommendedItem[]; fallback: boolean; trace?: RecommendationTrace }> {
     const k = params.k ?? 12;
     if (IS_STATIC_DEMO) {
       return staticRecommend({ ...params, k });
@@ -466,6 +508,7 @@ export const api = {
       k,
       mode: params.mode,
       filters: params.filters,
+      include_trace: true,
     };
     if (Object.keys(params.preferences).length > 0) {
       body.preferences = params.preferences;
@@ -477,7 +520,11 @@ export const api = {
     });
     if (!res.ok) throw new Error('No se pudieron calcular las recomendaciones');
     const data = await res.json();
-    return { items: data.items || [], fallback: Boolean(data.fallback) };
+    return {
+      items: data.items || [],
+      fallback: Boolean(data.fallback),
+      trace: data.trace as RecommendationTrace | undefined,
+    };
   },
 
   async customerHistory(streamId: string, customerId: string): Promise<CustomerHistoryResponse> {

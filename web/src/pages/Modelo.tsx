@@ -1,4 +1,4 @@
-import { ArrowRight, CheckCircle2, ShieldCheck } from 'lucide-react';
+import { ArrowRight, CheckCircle2, Cpu, Database, HardDrive, Lock, PackageCheck, ShieldCheck, TestTube2 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api, type ModelOverview } from '../api';
@@ -458,8 +458,123 @@ export function Modelo() {
         </div>
       </section>
 
-      {/* Temporal Discipline & Academic Honesty */}
+      {/* Stack Tecnológico y Robustez de Producción */}
       <section className="home-section">
+        <div className="container">
+          <p className="eyebrow">Ingeniería de Sistemas y MLOps</p>
+          <h2 className="section-title">Stack Tecnológico y Robustez de Producción.</h2>
+          <p className="lead" style={{ marginTop: 10 }}>
+            Más allá del notebook: toda la plataforma opera contenerizada en Linux con aislamiento de redes,
+            verificación criptográfica de artefactos, pruebas adversariales y despliegue continuo con rollback
+            automático.
+          </p>
+
+          {/* Container Architecture Diagram */}
+          <div className="stack-flow" aria-label="Arquitectura de contenedores en producción">
+            <div className="stack-node">
+              <span className="stack-node__tag">PERÍMETRO TLS</span>
+              <strong>Caddy 2.11 HTTPS</strong>
+              <span>forward_auth + headers</span>
+            </div>
+            <ArrowRight size={18} className="stack-flow__arrow" />
+            <div className="stack-node">
+              <span className="stack-node__tag">FRONTEND :8501</span>
+              <strong>ATELIER React + Vite</strong>
+              <span>SPA + Proxy ASGI acotado</span>
+            </div>
+            <ArrowRight size={18} className="stack-flow__arrow" />
+            <div className="stack-node stack-node--highlight">
+              <span className="stack-node__tag">MOTOR :8000</span>
+              <strong>FastAPI + Polars + LightGBM</strong>
+              <span>Zero sklearn · SVD + LambdaRank</span>
+            </div>
+            <ArrowRight size={18} className="stack-flow__arrow" />
+            <div className="stack-node">
+              <span className="stack-node__tag">PERSISTENCIA</span>
+              <strong>PostgreSQL 17</strong>
+              <span>Event streams + advisory leases</span>
+            </div>
+          </div>
+
+          {/* 6 Executive Engineering Cards */}
+          <div className="stack-grid">
+            <article className="stack-card">
+              <div className="stack-card__icon">
+                <Cpu size={18} />
+              </div>
+              <div className="stack-card__metric">p95 14.7–25.1 ms</div>
+              <h3 className="stack-card__title">Latencia CPU sin GPU</h3>
+              <p className="stack-card__desc">
+                Inferencia estrictamente por debajo de 40 ms en CPU usando NumPy/SciPy disperso, Polars y LightGBM
+                monohilo sin dependencias pesadas de <code>scikit-learn</code>.
+              </p>
+            </article>
+
+            <article className="stack-card">
+              <div className="stack-card__icon">
+                <TestTube2 size={18} />
+              </div>
+              <div className="stack-card__metric">336+ pruebas</div>
+              <h3 className="stack-card__title">Verificación en 5 niveles</h3>
+              <p className="stack-card__desc">
+                Más de 184 pruebas unitarias en sandbox aislado sin red, 134 pruebas E2E hasta Tier 5 adversarial
+                (payloads malformados y límites) y 24 pruebas de host y gateway.
+              </p>
+            </article>
+
+            <article className="stack-card">
+              <div className="stack-card__icon">
+                <PackageCheck size={18} />
+              </div>
+              <div className="stack-card__metric">SHA-256 + Rollback</div>
+              <h3 className="stack-card__title">Paquete portable verificable</h3>
+              <p className="stack-card__desc">
+                Cada release <code>v2-*</code> se sella con manifiesto de hashes SHA-256, swap atómico en memoria y
+                rollback automático en <code>hm-deploy.sh</code> si falla cualquier sonda.
+              </p>
+            </article>
+
+            <article className="stack-card">
+              <div className="stack-card__icon">
+                <HardDrive size={18} />
+              </div>
+              <div className="stack-card__metric">O(1) · &lt; 3.3 GB RAM</div>
+              <h3 className="stack-card__title">Caché sobre archivo de 30.8 GB</h3>
+              <p className="stack-card__desc">
+                <code>ImageCache</code> mantiene el índice persistente <code>ZipFile.getinfo()</code> sin extraer el
+                archivo completo, con caché LRU acotada de 256 MiB y protección contra symlinks.
+              </p>
+            </article>
+
+            <article className="stack-card">
+              <div className="stack-card__icon">
+                <Lock size={18} />
+              </div>
+              <div className="stack-card__metric">scrypt + HMAC-SHA256</div>
+              <h3 className="stack-card__title">Seguridad perimetral</h3>
+              <p className="stack-card__desc">
+                Contraseñas hasheadas con <code>hashlib.scrypt</code> salado, cookies <code>HttpOnly/Secure</code>{' '}
+                firmadas con HMAC, rate limiting por IP en memoria y contenedores <code>read_only</code>.
+              </p>
+            </article>
+
+            <article className="stack-card">
+              <div className="stack-card__icon">
+                <Database size={18} />
+              </div>
+              <div className="stack-card__metric">uv.lock + Docker</div>
+              <h3 className="stack-card__title">Reproducibilidad determinista</h3>
+              <p className="stack-card__desc">
+                Dependencias fijadas en <code>uv.lock</code>, imágenes base con digest SHA-256 inmutable, semillas
+                deterministas en LightGBM/SVD y corte temporal estricto <code>&lt; cutoff</code>.
+              </p>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      {/* Temporal Discipline & Academic Honesty */}
+      <section className="home-section home-section--alt">
         <div className="container">
           <p className="eyebrow">Con honestidad académica</p>
           <h2 className="section-title">Garantías temporales y límites conocidos.</h2>
